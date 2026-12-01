@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>정보통신공사 현장 안전점검 통합관리 시스템 v3</title>
+  <title>정보통신공사 현장 안전점검 통합관리 시스템 v4</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <style>
     body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; background: #f1f5f9; }
     canvas.sig-pad {
@@ -17,7 +18,6 @@
       cursor: crosshair;
       display: block;
     }
-    /* 기존 엑셀 양식 출력 전용 표 스타일 */
     .report-table { width: 100%; border-collapse: collapse; font-size: 12px; color: #111827; }
     .report-table th, .report-table td { border: 1px solid #334155; padding: 6px 8px; vertical-align: middle; }
     .report-table th { background: #e2e8f0; font-weight: 700; text-align: center; }
@@ -59,7 +59,7 @@
   <header class="bg-slate-900 text-white sticky top-0 z-30 shadow no-print">
     <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <span class="bg-blue-600 text-xs font-bold px-2 py-1 rounded">안전관리 v3</span>
+        <span class="bg-blue-600 text-xs font-bold px-2 py-1 rounded">안전관리 v4</span>
         <h1 class="text-base sm:text-lg font-bold tracking-tight">현장 안전점검 통합시스템</h1>
       </div>
       <div class="flex items-center gap-2">
@@ -101,32 +101,28 @@
       <button onclick="switchForm('EQUIPMENT')" id="tabEQUIPMENT" class="form-tab py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-600 border">3. 안전용품지급</button>
     </div>
 
-    <!-- 공통 기본 정보 -->
+    <!-- 공통 기본 정보 (지사 -> 팀명 -> 성명 연동 드롭다운) -->
     <section class="bg-white rounded-xl shadow-sm border p-4 mb-4">
       <div class="flex items-center justify-between mb-3 border-b pb-2">
         <h2 class="text-sm font-bold text-slate-700">기본 정보 입력</h2>
-        <span class="text-[11px] text-slate-400">지사 선택 시 등록된 팀/성명 자동추천</span>
+        <span class="text-[11px] text-blue-600 font-medium">지사 선택 시 팀명·성명 자동 연동</span>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">소속 지사명 *</label>
-          <select id="fBranch" onchange="updateFieldSuggestions()" class="w-full border rounded-lg px-3 py-2 bg-white">
+          <select id="fBranch" onchange="onBranchChange()" class="w-full border rounded-lg px-3 py-2 bg-white">
             <option value="송도본사">송도본사</option>
-            <option value="강동지사">강동지사</option>
-            <option value="경인지사">경인지사</option>
-            <option value="중부지사">중부지사</option>
-            <option value="영남지사">영남지사</option>
           </select>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">팀명 *</label>
-          <input id="fTeam" list="teamSuggestions" type="text" placeholder="예: 강동1팀" class="w-full border rounded-lg px-3 py-2" />
-          <datalist id="teamSuggestions"></datalist>
+          <select id="fTeamSelect" onchange="onTeamChange()" class="w-full border rounded-lg px-3 py-2 bg-white"></select>
+          <input id="fTeamCustom" type="text" placeholder="팀명 직접 입력 (예: 구로1팀)" class="hidden mt-1.5 w-full border border-blue-400 rounded-lg px-3 py-2 text-sm bg-blue-50/40" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">점검자 / 관리감독자 성명 *</label>
-          <input id="fInspector" list="nameSuggestions" type="text" placeholder="예: 홍길동" class="w-full border rounded-lg px-3 py-2" />
-          <datalist id="nameSuggestions"></datalist>
+          <select id="fInspectorSelect" onchange="onInspectorChange()" class="w-full border rounded-lg px-3 py-2 bg-white"></select>
+          <input id="fInspectorCustom" type="text" placeholder="성명 직접 입력 (예: 홍길동)" class="hidden mt-1.5 w-full border border-blue-400 rounded-lg px-3 py-2 text-sm bg-blue-50/40" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">점검 / 수령일자 *</label>
@@ -237,7 +233,17 @@
       </div>
     </section>
 
-    <!-- 전자서명 영역 (공통 - PointerEvent 기반 마우스/터치 완벽 지원) -->
+    <!-- 방금 제출한 문서 바로 출력 배너 -->
+    <div id="lastSubmittedBar" class="hidden mt-4 bg-emerald-50 border border-emerald-300 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="text-emerald-900 font-semibold">
+        ✅ 최근 제출 완료: <span id="lastSubmittedId" class="font-mono font-bold"></span>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="reopenLastSubmitted()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold">🖨️ 출력 / 이미지 저장</button>
+      </div>
+    </div>
+
+    <!-- 전자서명 영역 (공통) -->
     <section class="bg-white rounded-xl shadow-sm border p-4 mt-4">
       <div class="flex items-center justify-between mb-2">
         <div class="flex items-center gap-2">
@@ -254,10 +260,10 @@
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-4">
-        <button onclick="submitForm(true)" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow text-sm transition">
-          서명 완료 및 제출하기
+        <button id="btnSubmitSigned" onclick="submitForm(true)" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow text-sm transition">
+          서명 완료 및 제출 (출력/이미지 저장)
         </button>
-        <button onclick="submitForm(false)" class="w-full py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl text-sm transition">
+        <button id="btnSubmitUnsigned" onclick="submitForm(false)" class="w-full py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl text-sm transition">
           미서명 임시저장 (추후 서명)
         </button>
       </div>
@@ -424,7 +430,7 @@
       </div>
     </section>
 
-    <!-- [본사 탭 4] 안전용품 품목 관리 (신규) -->
+    <!-- [본사 탭 4] 안전용품 품목 관리 -->
     <section id="hqSecItems" class="hidden space-y-4">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
@@ -484,43 +490,61 @@
     </section>
   </main>
 
-  <!-- 상세 보기 / 원본 양식 인쇄 / 승인 모달 -->
+  <!-- 상세 보기 / 원본 양식 인쇄 / 이미지 저장 / 본사 승인 모달 -->
   <div id="detailModal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-center justify-center p-3">
     <div id="detailModalBox" class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl">
       <div class="p-4 border-b flex items-center justify-between sticky top-0 bg-white no-print">
-        <h3 class="font-bold text-slate-800">점검일지 원본 양식 미리보기 및 본사 승인</h3>
+        <h3 id="detailModalTitle" class="font-bold text-slate-800">점검일지 원본 양식 미리보기 및 출력</h3>
         <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
       </div>
       <div id="printArea" class="p-6 bg-white"></div>
       <div class="p-4 border-t bg-slate-50 flex flex-wrap items-center justify-between gap-2 no-print">
-        <input id="hqCommentInput" type="text" placeholder="본사 검토 의견 / 보완 사유 입력" class="flex-1 min-w-[200px] border rounded-lg px-3 py-2 text-xs bg-white" />
-        <div class="flex gap-2">
-          <button onclick="window.print()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">🖨️ 원본 양식 인쇄 / PDF</button>
-          <button onclick="reviewDoc('REJECTED')" class="px-3 py-2 bg-rose-600 text-white rounded-lg text-xs font-bold">보완요청</button>
-          <button onclick="reviewDoc('APPROVED')" class="px-3 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold">본사 승인</button>
+        <!-- 본사 전용 의견/승인 영역 -->
+        <div id="hqReviewControls" class="flex flex-wrap items-center gap-2 flex-1">
+          <input id="hqCommentInput" type="text" placeholder="본사 검토 의견 / 보완 사유 입력" class="flex-1 min-w-[180px] border rounded-lg px-3 py-2 text-xs bg-white" />
+          <button onclick="reviewDoc('REJECTED')" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold">보완요청</button>
+          <button onclick="reviewDoc('APPROVED')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">본사 승인</button>
+        </div>
+        <!-- 공통 출력/이미지 저장 영역 (현장 & 본사 모두 사용) -->
+        <div class="flex flex-wrap gap-2">
+          <button onclick="saveReportAsImage()" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">🖼️ 이미지(PNG) 저장</button>
+          <button onclick="window.print()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">🖨️ 인쇄 / PDF 저장</button>
+          <button id="btnFieldCloseModal" onclick="closeModal()" class="hidden px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg text-xs font-bold">닫기</button>
         </div>
       </div>
     </div>
   </div>
 
   <script>
+    // ==================== 모든 전역 변수를 최상단에 선언 (TDZ 버그 방지) ====================
     const GEARS = ["안전화", "안전모", "안전장갑", "분진마스크", "전도방지대", "미끄럼 방지패드", "웨빙띠", "안전대"];
     const DOC_LABELS = { QUARTERLY: "분기안전점검일지", ADHOC: "수시안전점검일지", EQUIPMENT: "안전용품 지급내역 확인서" };
+
     let currentForm = "QUARTERLY";
     let currentDetailId = null;
+    let currentDetailItem = null;
+    let lastSubmittedItem = null;
     let matrixCache = [];
     let supervisorsCache = [];
     let safetyItemsCache = [];
     let fieldSupervisors = [];
     let fieldSafetyItems = [];
+
+    let canvas = null;
+    let ctx = null;
+    let drawing = false;
     let hasSigned = false;
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    document.getElementById("fDate").value = todayStr;
-    document.getElementById("matrixMonth").value = todayStr.slice(0, 7);
-    renderGearInputs();
-    initSignaturePad();
-    Promise.all([loadFieldSupervisors(), loadFieldSafetyItems()]).then(() => {
+    // ==================== 초기화 ====================
+    window.addEventListener("DOMContentLoaded", async () => {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      document.getElementById("fDate").value = todayStr;
+      document.getElementById("matrixMonth").value = todayStr.slice(0, 7);
+
+      renderGearInputs();
+      initSignaturePad();
+
+      await Promise.all([loadFieldSupervisors(), loadFieldSafetyItems()]);
       addEquipRow();
     });
 
@@ -542,7 +566,7 @@
       const t = document.getElementById("toast");
       t.textContent = msg;
       t.classList.remove("hidden");
-      setTimeout(() => t.classList.add("hidden"), 2800);
+      setTimeout(() => t.classList.add("hidden"), 3000);
     }
 
     function escapeHtml(str) {
@@ -595,7 +619,13 @@
       document.getElementById("btnModeHQ").className = !isField
         ? "px-3 py-1.5 rounded-md font-semibold bg-blue-600 text-white transition"
         : "px-3 py-1.5 rounded-md font-semibold text-slate-300 hover:text-white transition";
-      if (!isField) loadHQData();
+      if (!isField) {
+        loadHQData();
+      } else {
+        // 본사에서 엑셀 업로드 후 현장 탭으로 돌아올 때 최신 명단/품목 즉시 반영
+        loadFieldSupervisors();
+        loadFieldSafetyItems();
+      }
     }
 
     function switchHQTab(tab) {
@@ -609,21 +639,92 @@
       });
     }
 
-    // ==================== 현장 등록 데이터 로드 ====================
+    // ==================== 현장 지사 -> 팀명 -> 성명 완전 연동 ====================
     async function loadFieldSupervisors() {
       try {
         const res = await fetch("/api/v1/field/supervisors");
         if (!res.ok) return;
         fieldSupervisors = await res.json();
-        const branches = [...new Set(fieldSupervisors.map(s => s.branch))];
+        const branches = [...new Set(fieldSupervisors.map(s => s.branch).filter(Boolean))];
+        const sel = document.getElementById("fBranch");
+        const prev = sel.value;
+
         if (branches.length) {
-          const sel = document.getElementById("fBranch");
-          const prev = sel.value;
           sel.innerHTML = branches.map(b => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join("");
-          if (branches.includes(prev)) sel.value = prev;
+          sel.value = branches.includes(prev) ? prev : branches[0];
+        } else {
+          sel.innerHTML = `<option value="송도본사">송도본사</option>`;
         }
-        updateFieldSuggestions();
+        onBranchChange();
       } catch (e) {}
+    }
+
+    function onBranchChange() {
+      const branch = document.getElementById("fBranch").value;
+      const inBranch = fieldSupervisors.filter(s => s.branch === branch);
+      const teams = [...new Set(inBranch.map(s => s.team_name).filter(Boolean))];
+
+      const teamSel = document.getElementById("fTeamSelect");
+      const teamCustom = document.getElementById("fTeamCustom");
+
+      if (teams.length) {
+        teamSel.innerHTML =
+          teams.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("") +
+          `<option value="__CUSTOM__">✎ 직접 입력...</option>`;
+        teamSel.value = teams[0];
+        teamCustom.classList.add("hidden");
+        teamCustom.value = "";
+      } else {
+        teamSel.innerHTML = `<option value="__CUSTOM__">✎ 직접 입력...</option>`;
+        teamSel.value = "__CUSTOM__";
+        teamCustom.classList.remove("hidden");
+      }
+      onTeamChange();
+    }
+
+    function onTeamChange() {
+      const branch = document.getElementById("fBranch").value;
+      const teamSel = document.getElementById("fTeamSelect");
+      const teamCustom = document.getElementById("fTeamCustom");
+      const isCustomTeam = teamSel.value === "__CUSTOM__";
+      teamCustom.classList.toggle("hidden", !isCustomTeam);
+
+      const matched = isCustomTeam
+        ? fieldSupervisors.filter(s => s.branch === branch)
+        : fieldSupervisors.filter(s => s.branch === branch && s.team_name === teamSel.value);
+
+      const names = [...new Set(matched.map(s => s.name).filter(Boolean))];
+      const inspSel = document.getElementById("fInspectorSelect");
+      const inspCustom = document.getElementById("fInspectorCustom");
+
+      if (names.length) {
+        inspSel.innerHTML =
+          names.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("") +
+          `<option value="__CUSTOM__">✎ 직접 입력...</option>`;
+        inspSel.value = names[0];
+        inspCustom.classList.add("hidden");
+        inspCustom.value = "";
+      } else {
+        inspSel.innerHTML = `<option value="__CUSTOM__">✎ 직접 입력...</option>`;
+        inspSel.value = "__CUSTOM__";
+        inspCustom.classList.remove("hidden");
+      }
+    }
+
+    function onInspectorChange() {
+      const inspSel = document.getElementById("fInspectorSelect");
+      const inspCustom = document.getElementById("fInspectorCustom");
+      inspCustom.classList.toggle("hidden", inspSel.value !== "__CUSTOM__");
+    }
+
+    function getSelectedTeam() {
+      const sel = document.getElementById("fTeamSelect");
+      return sel.value === "__CUSTOM__" ? document.getElementById("fTeamCustom").value.trim() : sel.value.trim();
+    }
+
+    function getSelectedInspector() {
+      const sel = document.getElementById("fInspectorSelect");
+      return sel.value === "__CUSTOM__" ? document.getElementById("fInspectorCustom").value.trim() : sel.value.trim();
     }
 
     async function loadFieldSafetyItems() {
@@ -635,15 +736,6 @@
       } catch (e) {}
     }
 
-    function updateFieldSuggestions() {
-      const branch = document.getElementById("fBranch").value;
-      const filtered = fieldSupervisors.filter(s => s.branch === branch);
-      const teams = [...new Set(filtered.map(s => s.team_name))];
-      const names = [...new Set(filtered.map(s => s.name))];
-      document.getElementById("teamSuggestions").innerHTML = teams.map(t => `<option value="${escapeHtml(t)}">`).join("");
-      document.getElementById("nameSuggestions").innerHTML = names.map(n => `<option value="${escapeHtml(n)}">`).join("");
-    }
-
     function switchForm(type) {
       currentForm = type;
       ["QUARTERLY", "ADHOC", "EQUIPMENT"].forEach(t => {
@@ -653,6 +745,9 @@
           ? "form-tab py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold bg-blue-600 text-white shadow"
           : "form-tab py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold bg-white text-slate-600 border";
       });
+      if (type === "EQUIPMENT" && document.querySelectorAll(".equip-item").length === 0) {
+        addEquipRow();
+      }
     }
 
     function renderGearInputs() {
@@ -717,10 +812,10 @@
       wrap.appendChild(div);
     }
 
-    // ==================== 전자서명 (PointerEvent + 좌표 스케일 보정) ====================
-    let canvas, ctx, drawing = false;
+    // ==================== 전자서명 (마우스 + 터치 완벽 호환) ====================
     function initSignaturePad() {
       canvas = document.getElementById("sigCanvas");
+      if (!canvas) return;
       ctx = canvas.getContext("2d");
 
       const setupStyle = () => {
@@ -732,13 +827,13 @@
       };
       setupStyle();
 
-      const getPos = (e) => {
+      const getPos = (clientX, clientY) => {
         const rect = canvas.getBoundingClientRect();
         const scaleX = canvas.width / (rect.width || 1);
         const scaleY = canvas.height / (rect.height || 1);
         return {
-          x: (e.clientX - rect.left) * scaleX,
-          y: (e.clientY - rect.top) * scaleY,
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY,
         };
       };
 
@@ -752,44 +847,58 @@
         }
       };
 
-      canvas.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        if (canvas.setPointerCapture) {
-          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-        }
+      const startAt = (clientX, clientY) => {
         setupStyle();
         drawing = true;
         markSigned();
-        const p = getPos(e);
+        const p = getPos(clientX, clientY);
         ctx.beginPath();
         ctx.moveTo(p.x, p.y);
-        // 클릭만 해도 점이 찍히도록 처리
-        ctx.lineTo(p.x + 0.2, p.y + 0.2);
+        ctx.lineTo(p.x + 0.3, p.y + 0.3);
         ctx.stroke();
-      });
-
-      canvas.addEventListener("pointermove", (e) => {
-        if (!drawing) return;
-        e.preventDefault();
-        const p = getPos(e);
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-      });
-
-      const stopDraw = (e) => {
-        if (!drawing) return;
-        drawing = false;
-        if (canvas.releasePointerCapture && e && e.pointerId !== undefined) {
-          try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
-        }
       };
 
-      canvas.addEventListener("pointerup", stopDraw);
-      canvas.addEventListener("pointercancel", stopDraw);
-      canvas.addEventListener("lostpointercapture", stopDraw);
+      const moveTo = (clientX, clientY) => {
+        if (!drawing) return;
+        const p = getPos(clientX, clientY);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      };
+
+      const endDraw = () => {
+        drawing = false;
+      };
+
+      if (window.PointerEvent) {
+        canvas.addEventListener("pointerdown", (e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          e.preventDefault();
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+          startAt(e.clientX, e.clientY);
+        });
+        canvas.addEventListener("pointermove", (e) => {
+          if (!drawing) return;
+          e.preventDefault();
+          moveTo(e.clientX, e.clientY);
+        });
+        canvas.addEventListener("pointerup", (e) => {
+          try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+          endDraw();
+        });
+        canvas.addEventListener("pointercancel", endDraw);
+        canvas.addEventListener("lostpointercapture", endDraw);
+      } else {
+        canvas.addEventListener("mousedown", (e) => { e.preventDefault(); startAt(e.clientX, e.clientY); });
+        canvas.addEventListener("mousemove", (e) => { if (drawing) { e.preventDefault(); moveTo(e.clientX, e.clientY); } });
+        window.addEventListener("mouseup", endDraw);
+        canvas.addEventListener("touchstart", (e) => { e.preventDefault(); const t = e.touches[0]; startAt(t.clientX, t.clientY); }, { passive: false });
+        canvas.addEventListener("touchmove", (e) => { if (drawing) { e.preventDefault(); const t = e.touches[0]; moveTo(t.clientX, t.clientY); } }, { passive: false });
+        window.addEventListener("touchend", endDraw);
+      }
     }
 
     function clearCanvas() {
+      if (!ctx || !canvas) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       hasSigned = false;
       document.getElementById("sigPlaceholder").classList.remove("hidden");
@@ -810,16 +919,21 @@
 
     async function submitForm(requireSignature) {
       const branch = document.getElementById("fBranch").value;
-      const team_name = document.getElementById("fTeam").value.trim();
-      const inspector_name = document.getElementById("fInspector").value.trim();
+      const team_name = getSelectedTeam();
+      const inspector_name = getSelectedInspector();
       const inspect_date = document.getElementById("fDate").value;
 
-      if (!team_name || !inspector_name || !inspect_date) {
+      if (!branch || !team_name || !inspector_name || !inspect_date) {
         return showToast("지사, 팀명, 성명, 날짜를 모두 입력해 주세요.");
       }
       if (requireSignature && !hasSigned) {
         return showToast("하단 서명란에 전자서명을 입력해 주세요.");
       }
+
+      const btn = requireSignature ? document.getElementById("btnSubmitSigned") : document.getElementById("btnSubmitUnsigned");
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "저장 중...";
 
       try {
         let signatureUrl = null;
@@ -874,7 +988,10 @@
               });
             }
           });
-          if (!items.length) return showToast("지급 품목을 1개 이상 입력해 주세요.");
+          if (!items.length) {
+            showToast("지급 품목을 1개 이상 입력해 주세요.");
+            return;
+          }
           payload.items = items;
         }
 
@@ -893,11 +1010,37 @@
         });
         if (!res.ok) throw new Error("서버 저장 오류");
         const data = await res.json();
-        showToast(`등록 완료! (${data.id})`);
+
+        // 제출 직후 출력/이미지 저장을 위해 전체 객체 구성
+        lastSubmittedItem = {
+          id: data.id,
+          doc_type: currentForm,
+          branch,
+          team_name,
+          inspector_name,
+          inspect_date,
+          sign_status: data.sign_status || (signatureUrl ? "SIGNED" : "UNSIGNED"),
+          hq_status: data.hq_status || "PENDING",
+          hq_comment: "",
+          payload,
+        };
+
+        document.getElementById("lastSubmittedId").textContent = `${data.id} (${DOC_LABELS[currentForm]})`;
+        document.getElementById("lastSubmittedBar").classList.remove("hidden");
+
+        showToast(`제출 완료! (${data.id}) 출력/이미지 저장 화면을 엽니다.`);
         clearCanvas();
+        openDetail(lastSubmittedItem, true);
       } catch (err) {
         showToast("오류 발생: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
       }
+    }
+
+    function reopenLastSubmitted() {
+      if (lastSubmittedItem) openDetail(lastSubmittedItem, true);
     }
 
     // ==================== 본사 관리 로직 ====================
@@ -961,7 +1104,7 @@
             <td class="p-3">${signBadge}</td>
             <td class="p-3">${hqMap[item.hq_status] || item.hq_status}</td>
             <td class="p-3 text-right">
-              <button onclick='openDetail(${JSON.stringify(item).replace(/'/g, "&#39;")})' class="px-2.5 py-1 bg-slate-800 text-white rounded text-xs font-semibold">상세/출력</button>
+              <button onclick='openDetail(${JSON.stringify(item).replace(/'/g, "&#39;")}, false)' class="px-2.5 py-1 bg-slate-800 text-white rounded text-xs font-semibold">상세/출력</button>
             </td>
           </tr>
         `;
@@ -1104,7 +1247,7 @@
       if (res.ok) { showToast("삭제되었습니다."); await loadHQData(); }
     }
 
-    // ==================== 안전용품 품목 관리 (신규) ====================
+    // ==================== 안전용품 품목 관리 ====================
     async function loadSafetyItems() {
       const res = await hqFetch("/api/v1/safety-items");
       safetyItemsCache = await res.json();
@@ -1179,28 +1322,34 @@
       if (res.ok) { showToast("삭제되었습니다."); await loadSafetyItems(); }
     }
 
-    // ==================== 기존 양식 기준 원본 출력 렌더링 ====================
+    // ==================== 원본 양식 출력 및 PNG 이미지 저장 ====================
     function renderYN(val) {
       const yCls = val === "Y" ? "yn-mark yn-selected" : "yn-mark text-slate-400";
       const nCls = val === "N" ? "yn-mark yn-selected" : "yn-mark text-slate-400";
       return `<td class="text-center w-10"><span class="${yCls}">Y</span></td><td class="text-center w-10"><span class="${nCls}">N</span></td>`;
     }
 
-    function openDetail(item) {
+    function openDetail(item, isFieldPreview = false) {
       currentDetailId = item.id;
+      currentDetailItem = item;
       document.getElementById("hqCommentInput").value = item.hq_comment || "";
+      document.getElementById("hqReviewControls").classList.toggle("hidden", isFieldPreview);
+      document.getElementById("btnFieldCloseModal").classList.toggle("hidden", !isFieldPreview);
+      document.getElementById("detailModalTitle").textContent = isFieldPreview
+        ? "✅ 제출 완료 — 원본 양식 출력 및 이미지 저장"
+        : "점검일지 원본 양식 미리보기 및 본사 승인";
+
       const p = item.payload || {};
       const sigImg = p.signature_url
-        ? `<img src="${p.signature_url}" alt="개인서명" class="inline-block max-h-12 max-w-[110px] object-contain align-middle" />`
+        ? `<img src="${p.signature_url}" crossorigin="anonymous" alt="개인서명" class="inline-block max-h-12 max-w-[110px] object-contain align-middle" />`
         : `<span class="text-rose-600 font-bold text-[11px]">(미서명)</span>`;
 
       let html = "";
 
       if (item.doc_type === "QUARTERLY") {
-        // [양식 1] 분기안전점검 Check list 원본 구조
         const photoUrl = (p.photos && p.photos[0]) ? p.photos[0] : null;
         const photoCell = photoUrl
-          ? `<img src="${photoUrl}" alt="현장사진" class="w-full h-56 object-contain mx-auto" />`
+          ? `<img src="${photoUrl}" crossorigin="anonymous" alt="현장사진" class="w-full h-56 object-contain mx-auto" />`
           : `<div class="h-56 flex items-center justify-center text-slate-400 text-xs">사진 미첨부<br/>(4 x 3)</div>`;
         const gears = p.gears || GEARS.map(g => ({ name: g, status: "Y", etc: "" }));
         const gearRows = gears.map((g, idx) => `
@@ -1257,7 +1406,6 @@
           </table>
         `;
       } else if (item.doc_type === "ADHOC") {
-        // [양식 2] 수시안전점검일지 (현장 교육/점검 확인서) 원본 구조
         const cat = p.category || "현장 점검";
         const isEdu = cat.includes("교육") ? "✔" : "&nbsp;&nbsp;";
         const isChk = cat.includes("점검") ? "✔" : "&nbsp;&nbsp;";
@@ -1325,17 +1473,16 @@
             <tbody>
               <tr>
                 <td class="h-56 text-center bg-white">
-                  ${p1 ? `<img src="${p1}" alt="점검사진1" class="w-full h-52 object-contain mx-auto" />` : `<span class="text-slate-400 text-xs">사진 미첨부</span>`}
+                  ${p1 ? `<img src="${p1}" crossorigin="anonymous" alt="점검사진1" class="w-full h-52 object-contain mx-auto" />` : `<span class="text-slate-400 text-xs">사진 미첨부</span>`}
                 </td>
                 <td class="h-56 text-center bg-white">
-                  ${p2 ? `<img src="${p2}" alt="점검사진2" class="w-full h-52 object-contain mx-auto" />` : `<span class="text-slate-400 text-xs">사진 미첨부</span>`}
+                  ${p2 ? `<img src="${p2}" crossorigin="anonymous" alt="점검사진2" class="w-full h-52 object-contain mx-auto" />` : `<span class="text-slate-400 text-xs">사진 미첨부</span>`}
                 </td>
               </tr>
             </tbody>
           </table>
         `;
       } else if (item.doc_type === "EQUIPMENT") {
-        // [양식 3] 안전용품 지급내역 확인서 원본 구조
         const items = p.items || [];
         const minRows = Math.max(items.length, 5);
         let trs = "";
@@ -1383,7 +1530,6 @@
         `;
       }
 
-      // 하단 본사 확인란 (인쇄 포함)
       const hqLabelMap = { PENDING: "검토대기", APPROVED: "승인완료", REJECTED: "보완요청" };
       html += `
         <div class="mt-4 pt-3 border-t border-slate-300 flex items-center justify-between text-xs text-slate-600">
@@ -1394,6 +1540,32 @@
 
       document.getElementById("printArea").innerHTML = html;
       document.getElementById("detailModal").classList.remove("hidden");
+    }
+
+    async function saveReportAsImage() {
+      const target = document.getElementById("printArea");
+      if (typeof html2canvas === "undefined") {
+        return showToast("이미지 저장 라이브러리를 불러오는 중입니다. 잠시 후 다시 눌러주세요.");
+      }
+      showToast("이미지(PNG) 생성 중...");
+      try {
+        const rendered = await html2canvas(target, {
+          scale: 2,
+          backgroundColor: "#ffffff",
+          useCORS: true,
+          allowTaint: false,
+        });
+        const link = document.createElement("a");
+        const docName = currentDetailItem
+          ? `${DOC_LABELS[currentDetailItem.doc_type] || currentDetailItem.doc_type}_${currentDetailItem.branch}_${currentDetailItem.team_name}_${currentDetailItem.inspect_date}.png`
+          : `safety_report_${Date.now()}.png`;
+        link.download = docName.replace(/[\\/:*?"<>|]/g, "_");
+        link.href = rendered.toDataURL("image/png");
+        link.click();
+        showToast("보고서 이미지(PNG)가 저장되었습니다.");
+      } catch (err) {
+        showToast("이미지 저장 실패: " + err.message);
+      }
     }
 
     function closeModal() { document.getElementById("detailModal").classList.add("hidden"); }
