@@ -5,6 +5,7 @@ import json
 import uuid
 import hmac
 import hashlib
+import base64
 import sqlite3
 from datetime import datetime
 from typing import Optional, Dict, Any, List
@@ -14,7 +15,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -34,7 +35,7 @@ MAX_SAFETY_ITEMS = int(os.getenv("MAX_SAFETY_ITEMS", "300"))
 
 EXPECTED_TOKEN = hashlib.sha256(f"safety-hq-token::{HQ_ADMIN_PIN}".encode("utf-8")).hexdigest()
 
-app = FastAPI(title="정보통신공사 안전점검 통합관리 시스템 API v3", version="3.0.0")
+app = FastAPI(title="정보통신공사 안전점검 통합관리 시스템 API v5", version="5.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -275,9 +276,63 @@ def serve_frontend():
     return FileResponse(index_path)
 
 
+
+# ==================== PWA 앱 지원 엔드포인트 ====================
+ICON_192_B64 = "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"
+ICON_512_B64 = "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"
+
+
+@app.get("/manifest.json")
+def pwa_manifest():
+    return JSONResponse(
+        content={
+            "name": "현장 안전점검 통합시스템",
+            "short_name": "안전점검",
+            "description": "정보통신공사 현장 관리감독자 안전점검 및 안전용품 지급 등록 앱",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "orientation": "portrait",
+            "background_color": "#f1f5f9",
+            "theme_color": "#0f172a",
+            "icons": [
+                {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+            ],
+        },
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js")
+def pwa_service_worker():
+    sw_code = """
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+self.addEventListener('fetch', (event) => {
+  event.respondWith(fetch(event.request));
+});
+""".strip()
+    return Response(content=sw_code, media_type="application/javascript")
+
+
+@app.get("/icon-192.png")
+def pwa_icon_192():
+    return Response(content=base64.b64decode(ICON_192_B64), media_type="image/png")
+
+
+@app.get("/icon-512.png")
+def pwa_icon_512():
+    return Response(content=base64.b64decode(ICON_512_B64), media_type="image/png")
+
+
 @app.get("/api/v1/health")
 def health_check():
-    return {"status": "ok", "version": "3.0.0", "timestamp": datetime.now().isoformat()}
+    return {"status": "ok", "version": "5.0.0", "timestamp": datetime.now().isoformat()}
 
 
 # ==================== 본사 인증 ====================
@@ -374,7 +429,19 @@ async def create_inspection(item: InspectionCreate):
             "sign_status": sign_status,
         },
     )
-    return {"id": doc_id, "sign_status": sign_status, "hq_status": "PENDING"}
+    return {
+        "id": doc_id,
+        "doc_type": item.doc_type,
+        "branch": item.branch,
+        "team_name": item.team_name,
+        "inspector_name": item.inspector_name,
+        "inspect_date": item.inspect_date,
+        "sign_status": sign_status,
+        "hq_status": "PENDING",
+        "hq_comment": "",
+        "payload": item.payload,
+        "created_at": now,
+    }
 
 
 # ==================== 본사 전용 API ====================
