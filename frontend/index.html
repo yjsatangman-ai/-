@@ -1,0 +1,2066 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>현장 안전점검 통합시스템 v8</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="안전점검" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <style>
+    html, body {
+      font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+      background: #f1f5f9;
+      overscroll-behavior-y: contain;
+    }
+    canvas.sig-pad {
+      touch-action: none !important;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      background: #ffffff;
+      border: 2px dashed #64748b;
+      border-radius: 0.75rem;
+      cursor: crosshair;
+      display: block;
+    }
+    .report-table { width: 100%; border-collapse: collapse; font-size: 12px; color: #111827; }
+    .report-table th, .report-table td { border: 1px solid #334155; padding: 6px 8px; vertical-align: middle; }
+    .report-table th { background: #e2e8f0; font-weight: 700; text-align: center; }
+    .report-title { font-size: 20px; font-weight: 800; text-align: center; letter-spacing: 0.05em; padding-bottom: 8px; border-bottom: 2px solid #0f172a; margin-bottom: 12px; }
+    .yn-mark { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 9999px; font-weight: 800; }
+    .yn-selected { border: 2px solid #dc2626; color: #dc2626; }
+
+    @page { size: A4 portrait; margin: 10mm; }
+    @media print {
+      html, body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      body > *:not(#detailModal) { display: none !important; }
+      #detailModal { position: static !important; inset: auto !important; display: block !important; background: transparent !important; padding: 0 !important; z-index: auto !important; }
+      #detailModalBox { max-width: none !important; max-height: none !important; overflow: visible !important; box-shadow: none !important; border-radius: 0 !important; }
+      #printArea { padding: 0 !important; margin: 0 !important; width: 100% !important; }
+      .no-print { display: none !important; }
+      .report-table, .report-table tr, img { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="text-slate-800">
+
+  <!-- 알림 토스트 -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white px-4 py-3 rounded-lg shadow-lg text-sm font-medium no-print"></div>
+
+  <!-- 미완료 항목 경고 모달 -->
+  <div id="incompleteModal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center gap-2 text-rose-600">
+        <span class="text-2xl">⚠️</span>
+        <h3 class="text-base font-extrabold">미완료 항목이 있음</h3>
+      </div>
+      <p class="text-xs text-slate-600">아래 필수 항목을 모두 완료해야 저장 및 제출할 수 있습니다.</p>
+      <ul id="incompleteList" class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3 space-y-1.5 list-disc list-inside font-semibold"></ul>
+      <button type="button" onclick="closeIncompleteModal()" class="w-full py-2.5 bg-slate-900 text-white font-bold rounded-xl text-sm">확인</button>
+    </div>
+  </div>
+
+  <!-- 아이폰(iOS) 앱 설치 안내 모달 -->
+  <div id="iosInstallModal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-slate-800">📲 아이폰 앱으로 설치하기</h3>
+        <button onclick="closeIosInstallModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+      </div>
+      <ol class="text-xs text-slate-600 space-y-2.5 list-decimal list-inside leading-relaxed">
+        <li><b>Safari(사파리)</b> 브라우저에서 이 페이지를 열어주세요.</li>
+        <li>화면 하단 중앙의 <b>공유 버튼 (⬆️)</b>을 누릅니다.</li>
+        <li><b>[홈 화면에 추가]</b> → <b>[추가]</b>를 탭하면 앱 아이콘이 생성됩니다.</li>
+      </ol>
+      <button onclick="closeIosInstallModal()" class="w-full py-2.5 bg-blue-600 text-white font-bold rounded-xl text-sm">확인</button>
+    </div>
+  </div>
+
+  <!-- ==================== 0. 초기 통합 로그인 화면 ==================== -->
+  <section id="viewLogin" class="min-h-screen flex flex-col items-center justify-center p-4 bg-slate-900 no-print">
+    <div class="w-full max-w-sm bg-white rounded-2xl shadow-2xl p-6 sm:p-7 space-y-5">
+      <div class="text-center space-y-1.5">
+        <span class="inline-block bg-blue-600 text-white text-xs font-bold px-2.5 py-1 rounded-full">안전관리 통합시스템 v8</span>
+        <h1 class="text-xl font-extrabold text-slate-900">현장 안전점검 로그인</h1>
+        <p class="text-xs text-slate-500">권한(현장 공사팀 / 지점 / 본사)에 따라 화면이 자동 분리됩니다.</p>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">아이디 (현장은 블루체크ID)</label>
+          <input id="loginId" type="text" autocomplete="username" placeholder="예: BK002074 또는 관리자 아이디"
+            onkeydown="if(event.key==='Enter') document.getElementById('loginPw').focus()"
+            class="w-full border-2 border-slate-200 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">비밀번호 (현장은 휴대폰 뒤 4자리)</label>
+          <input id="loginPw" type="password" autocomplete="current-password" placeholder="비밀번호 입력"
+            onkeydown="if(event.key==='Enter') doLogin()"
+            class="w-full border-2 border-slate-200 focus:border-blue-500 rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+        </div>
+        <button id="btnLoginSubmit" type="button" onclick="doLogin()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm shadow transition">
+          로그인
+        </button>
+      </div>
+
+      <div class="bg-slate-50 border rounded-xl p-3 text-[11px] text-slate-600 space-y-1 leading-relaxed">
+        <div>• <b>현장 공사팀:</b> 아이디 = 블루체크ID / 비밀번호 = 휴대폰 뒤 4자리</div>
+        <div>• <b>지점 / 본사:</b> 부여받은 개인 아이디 및 비밀번호 입력</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 상단 헤더 ==================== -->
+  <header id="appHeader" class="hidden bg-slate-900 text-white sticky top-0 z-30 shadow no-print">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span id="roleBadge" class="bg-blue-600 text-xs font-bold px-2 py-1 rounded">안전관리 v8</span>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight">현장 안전점검 통합시스템</h1>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span id="headerUserInfo" class="text-slate-200 font-semibold"></span>
+        <button type="button" onclick="doLogout()" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-rose-600 text-white font-bold transition">로그아웃</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PWA 앱 설치 유도 배너 -->
+  <div id="pwaInstallBanner" class="hidden bg-blue-600 text-white px-4 py-2.5 no-print">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2 text-xs sm:text-sm">
+      <div class="flex items-center gap-2">
+        <span>📲</span>
+        <span id="pwaBannerText" class="font-semibold">홈 화면에 앱으로 설치하면 전체화면으로 편하게 쓸 수 있습니다.</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnPwaInstall" onclick="triggerPwaInstall()" class="px-3 py-1.5 bg-white text-blue-700 font-extrabold rounded-lg text-xs shadow">앱 설치</button>
+        <button onclick="dismissPwaBanner()" class="px-2 py-1 text-blue-100 hover:text-white text-sm font-bold">&times;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 서명 전용 고정 팝업 모달 ==================== -->
+  <div id="sigModal" class="fixed inset-0 z-50 hidden bg-slate-900/80 flex items-center justify-center p-3 overscroll-none no-print">
+    <div class="bg-white rounded-2xl w-full max-w-lg p-4 sm:p-5 shadow-2xl flex flex-col gap-3">
+      <div class="flex items-center justify-between border-b pb-2.5">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-800">✍️ 현장 확인 전자서명</h3>
+          <p class="text-[11px] text-slate-500">화면이 고정되어 있어 흔들리지 않고 서명할 수 있습니다.</p>
+        </div>
+        <button type="button" onclick="closeSigModal()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold leading-none px-1">&times;</button>
+      </div>
+      <div class="relative bg-slate-50 rounded-xl p-1">
+        <canvas id="sigCanvas" width="700" height="320" class="sig-pad w-full h-56 sm:h-64"></canvas>
+        <div id="sigPlaceholder" class="pointer-events-none absolute inset-0 flex items-center justify-center text-xs sm:text-sm text-slate-400 font-medium">
+          여기에 손가락 또는 마우스로 서명해 주세요
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button type="button" onclick="clearModalCanvas()" class="py-3 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl text-xs sm:text-sm">지우기</button>
+        <button type="button" onclick="closeSigModal()" class="py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl text-xs sm:text-sm">취소</button>
+        <button type="button" onclick="confirmSignature()" class="py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs sm:text-sm shadow">서명 적용</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 현장 제출 완료 모달 -->
+  <div id="fieldDoneModal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-3xl font-bold">✓</div>
+      <div>
+        <h3 class="text-lg font-extrabold text-slate-800">제출이 완료되었습니다</h3>
+        <p class="text-xs text-slate-500 mt-1">본사/지점 관리 시스템에 정상 등록되었습니다.</p>
+      </div>
+      <div id="fieldDoneSummary" class="bg-slate-50 border rounded-xl p-3 text-left text-xs space-y-1 text-slate-700"></div>
+      <button type="button" onclick="closeFieldDoneModal()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm shadow">확인</button>
+    </div>
+  </div>
+
+  <!-- ==================== 1. 현장 등록 화면 ==================== -->
+  <main id="viewField" class="hidden max-w-3xl mx-auto p-3 sm:p-6 pb-10 no-print">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+      <button onclick="switchForm('QUARTERLY')" id="tabQUARTERLY" class="form-tab py-2.5 px-2 rounded-lg text-xs font-bold bg-blue-600 text-white shadow">1. 분기안전점검</button>
+      <button onclick="switchForm('ADHOC')" id="tabADHOC" class="form-tab py-2.5 px-2 rounded-lg text-xs font-bold bg-white text-slate-600 border">2. 수시안전점검</button>
+      <button onclick="switchForm('EQUIPMENT')" id="tabEQUIPMENT" class="form-tab py-2.5 px-2 rounded-lg text-xs font-bold bg-white text-slate-600 border">3. 안전용품지급확인</button>
+      <button onclick="switchForm('SAFETY_REQUEST')" id="tabSAFETY_REQUEST" class="form-tab py-2.5 px-2 rounded-lg text-xs font-bold bg-white text-slate-600 border">4. 안전장구 구매신청</button>
+    </div>
+
+    <!-- 로그인 기반 기본 정보 -->
+    <section class="bg-white rounded-xl shadow-sm border p-4 mb-4">
+      <div class="flex items-center justify-between mb-3 border-b pb-2">
+        <h2 class="text-sm font-bold text-slate-700">로그인 공사팀 정보</h2>
+        <span class="text-[11px] text-emerald-600 font-semibold">로그인 정보 자동 세팅됨</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs sm:text-sm">
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">소속 / 지사</label>
+          <input id="fBranch" type="text" readonly class="w-full border rounded-lg px-2.5 py-2 bg-slate-100 font-semibold text-slate-700" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">공사팀명 (ID)</label>
+          <input id="fTeamDisplay" type="text" readonly class="w-full border rounded-lg px-2.5 py-2 bg-slate-100 font-semibold text-slate-700" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">작성자(팀장명)</label>
+          <input id="fInspector" type="text" readonly class="w-full border rounded-lg px-2.5 py-2 bg-slate-100 font-semibold text-slate-700" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">작성일자 *</label>
+          <input id="fDate" type="date" class="w-full border rounded-lg px-2 py-2 bg-white" />
+        </div>
+      </div>
+    </section>
+
+    <!-- [양식 1] 분기안전점검일지 -->
+    <section id="formQUARTERLY" class="space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border p-4">
+        <h3 class="text-sm font-bold text-blue-700 mb-3">분기안전점검 Check list (필수)</h3>
+        <div class="space-y-3 text-sm">
+          <div class="flex items-center justify-between gap-2 border-b pb-2">
+            <span>1. 설치협력사(대표 및 담당자)를 통해 정기적인 안전교육을 받고 있는지 여부 *</span>
+            <select id="q1" class="border rounded px-2 py-1.5 font-bold shrink-0"><option value="">선택</option><option value="Y">Y (양호)</option><option value="N">N (미실시)</option></select>
+          </div>
+          <div class="flex items-center justify-between gap-2 border-b pb-2">
+            <span>2. 현장투입 전 설치매니저 피로도 체크(과음/피로 이상없음) *</span>
+            <select id="q2" class="border rounded px-2 py-1.5 font-bold shrink-0"><option value="">선택</option><option value="Y">Y (양호)</option><option value="N">N (이상)</option></select>
+          </div>
+          <div class="flex items-center justify-between gap-2 border-b pb-2">
+            <span>3. 안전장구 8종 구비 상태 (전체 양호시 Y) *</span>
+            <select id="q3" class="border rounded px-2 py-1.5 font-bold shrink-0"><option value="">선택</option><option value="Y">Y (양호)</option><option value="N">N (미흡)</option></select>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span>4. 설치매니저 신분증 패용(소지) 여부 *</span>
+            <select id="q4" class="border rounded px-2 py-1.5 font-bold shrink-0"><option value="">선택</option><option value="Y">Y (양호)</option><option value="N">N (미소지)</option></select>
+          </div>
+        </div>
+        <div class="mt-4 space-y-2 text-xs">
+          <input id="qNote1" type="text" placeholder="※ 미 구비 설치매니저와 장구류 기재 (해당시)" class="w-full border rounded-lg px-3 py-2" />
+          <input id="qNote2" type="text" placeholder="※ 사다리 미끄럼방지 테이프 미 부착 설치매니저 기재 (해당시)" class="w-full border rounded-lg px-3 py-2" />
+          <input id="qNote3" type="text" placeholder="※ 신분증 미 소지 설치매니저 기재 (해당시)" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow-sm border p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-blue-700">설치매니저 안전장구 점검 (8종 필수)</h3>
+          <span class="text-xs text-slate-500">항목별 Y/N 선택</span>
+        </div>
+        <div id="qGearList" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm"></div>
+        <div class="mt-4">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">현장 장구류 점검 사진 (4x3, 자동압축) *</label>
+          <input id="qPhoto" type="file" accept="image/*" capture="environment" class="w-full text-xs border rounded-lg p-2 bg-slate-50" />
+        </div>
+      </div>
+    </section>
+
+    <!-- [양식 2] 수시안전점검일지 -->
+    <section id="formADHOC" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border p-4 space-y-3 text-sm">
+        <h3 class="text-sm font-bold text-emerald-700">현장 교육 / 점검 확인서 (필수 항목 모두 입력)</h3>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">구분 *</label>
+            <select id="aType" class="w-full border rounded-lg px-3 py-2">
+              <option value="현장 점검">현장 점검</option>
+              <option value="현장 교육">현장 교육</option>
+              <option value="교육 및 점검">교육 및 점검</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">본부명 *</label>
+            <input id="aHq" type="text" value="캡스본부" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">교육 / 점검 시간 * (예: 09:00 ~ 09:20)</label>
+          <input id="aTime" type="text" placeholder="예: 09:00 ~ 09:20" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">교육 / 점검 내용 *</label>
+          <textarea id="aContent" rows="4" class="w-full border rounded-lg p-2 text-xs leading-relaxed">1. 2인 1조 작업 진행 확인
+2. 안전헬멧 착용여부 점검
+3. 전도방지대 사용여부 확인
+4. 고소작업 및 엘리베이터 작업시 회사 지침에 따라 업무 진행여부 확인</textarea>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">참석 팀원 명단 * (쉼표로 구분)</label>
+          <input id="aMembers" type="text" placeholder="예: 김철수, 이영희" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">교육/점검 사진 1 (자동압축) *</label>
+            <input id="aPhoto1" type="file" accept="image/*" capture="environment" class="w-full text-xs border rounded-lg p-2 bg-slate-50" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">교육/점검 사진 2 (선택, 자동압축)</label>
+            <input id="aPhoto2" type="file" accept="image/*" capture="environment" class="w-full text-xs border rounded-lg p-2 bg-slate-50" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- [양식 3] 안전용품 지급내역 확인서 -->
+    <section id="formEQUIPMENT" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+          <div>
+            <h3 class="text-sm font-bold text-amber-700">안전용품 지급내역 확인서</h3>
+            <p class="text-[11px] text-slate-500">본사에서 지급 등록한 내역을 확인하고 수령 체크 후 서명·제출하세요.</p>
+          </div>
+          <label class="flex items-center gap-1.5 text-xs font-bold text-blue-700 cursor-pointer">
+            <input id="chkAllDist" type="checkbox" onchange="toggleAllDist(this.checked)" class="w-4 h-4 rounded" />
+            전체 수령 확인
+          </label>
+        </div>
+        <div id="myDistList" class="space-y-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- [양식 4] 안전장구 구매 신청서 (구분 -> 제품명 -> 연결된 제품옵션 연동!) -->
+    <section id="formSAFETY_REQUEST" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+          <div>
+            <h3 class="text-sm font-bold text-indigo-700">안전장구 구매 신청서</h3>
+            <p class="text-[11px] text-slate-500">구분 → 제품명 선택 시 <b>해당 품목에 연결된 제품옵션만</b> 자동으로 표시됩니다.</p>
+          </div>
+          <button type="button" onclick="addPurchaseRow()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow shrink-0">+ 신청 품목 추가</button>
+        </div>
+
+        <div id="purchaseRows" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <!-- 전자서명 및 제출 -->
+    <section class="bg-white rounded-xl shadow-sm border p-4 mt-4">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <h3 class="text-sm font-bold text-slate-700">현장 확인 전자서명 *</h3>
+          <span id="sigStatusBadge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold">미입력</span>
+        </div>
+        <button id="btnClearSavedSig" type="button" onclick="resetSavedSignature()" class="hidden text-xs text-rose-600 font-semibold hover:underline">서명 삭제</button>
+      </div>
+
+      <div id="sigPreviewBox" onclick="openSigModal()" class="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-4 bg-slate-50 flex flex-col items-center justify-center min-h-[112px] cursor-pointer transition">
+        <div id="sigEmptyPrompt" class="text-center space-y-2">
+          <div class="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold shadow">
+            ✍️ 터치하여 서명하기 (화면 고정)
+          </div>
+          <p class="text-[11px] text-slate-400">전용 서명 창이 열려 화면 흔들림 없이 서명할 수 있습니다.</p>
+        </div>
+        <img id="sigPreviewImg" alt="서명 미리보기" class="hidden max-h-24 object-contain" />
+        <span id="sigResignHint" class="hidden text-[11px] text-blue-600 font-semibold mt-1">다시 서명하려면 터치하세요</span>
+      </div>
+
+      <div class="mt-4">
+        <button id="btnSubmitSigned" onclick="submitForm()" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow text-sm transition">
+          작성 완료 및 제출하기
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 2. 본사 / 지점 관리 대시보드 ==================== -->
+  <main id="viewAdmin" class="hidden max-w-6xl mx-auto p-4 sm:p-6 space-y-5 no-print">
+    <div class="flex flex-wrap gap-2 border-b pb-3">
+      <button id="hqTabDocs" onclick="switchHQTab('docs')" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-900 text-white">1. 점검일지·구매신청 승인/출력</button>
+      <button id="hqTabMatrix" onclick="switchHQTab('matrix')" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white border text-slate-600">2. 월간 현황 매트릭스</button>
+      <button id="hqTabPeople" onclick="switchHQTab('people')" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white border text-slate-600">3. 관리감독자 명단</button>
+      <button id="hqTabDist" onclick="switchHQTab('dist')" class="hq-only px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white border text-slate-600">4. 안전용품 지급내역 업로드</button>
+      <button id="hqTabReqForm" onclick="switchHQTab('reqform')" class="hq-only px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white border text-slate-600">5. 안전장구 구매요청서 양식</button>
+      <button id="hqTabAccounts" onclick="switchHQTab('accounts')" class="hq-only px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white border text-slate-600">6. 본사/지점 계정 관리</button>
+    </div>
+
+    <!-- [관리 탭 1] 점검일지·구매신청 승인/출력 -->
+    <section id="hqSecDocs" class="space-y-4">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white p-4 rounded-xl border shadow-sm">
+          <div class="text-xs text-slate-500 font-semibold">전체 등록 건수</div>
+          <div id="kpiTotal" class="text-2xl font-extrabold text-slate-800 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl border shadow-sm">
+          <div class="text-xs text-slate-500 font-semibold">안전장구 구매신청</div>
+          <div id="kpiRequests" class="text-2xl font-extrabold text-indigo-600 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl border shadow-sm">
+          <div class="text-xs text-amber-600 font-semibold">검토 대기 / 보완</div>
+          <div id="kpiPending" class="text-2xl font-extrabold text-amber-600 mt-1">0</div>
+        </div>
+        <div class="bg-white p-4 rounded-xl border shadow-sm">
+          <div class="text-xs text-slate-500 font-semibold">최종 승인 완료</div>
+          <div id="kpiApproved" class="text-2xl font-extrabold text-emerald-600 mt-1">0</div>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-xl border shadow-sm flex flex-wrap items-center justify-between gap-2 text-sm">
+        <div class="flex flex-wrap gap-2">
+          <select id="hqAffiliation" onchange="loadInspections()" class="border rounded-lg px-2.5 py-1.5">
+            <option value="ALL">전체 소속(지점)</option>
+          </select>
+          <select id="hqType" onchange="loadInspections()" class="border rounded-lg px-2.5 py-1.5">
+            <option value="ALL">전체 양식</option>
+            <option value="QUARTERLY">분기안전점검</option>
+            <option value="ADHOC">수시안전점검</option>
+            <option value="EQUIPMENT">안전용품 지급확인서</option>
+            <option value="SAFETY_REQUEST">안전장구 구매 신청서</option>
+          </select>
+          <input id="hqSearch" oninput="loadInspections()" type="text" placeholder="지사/팀명/이름/ID 검색" class="border rounded-lg px-3 py-1.5 w-44 sm:w-52" />
+        </div>
+        <div class="flex gap-2">
+          <button onclick="loadAdminData()" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg font-semibold text-xs">새로고침</button>
+          <button onclick="downloadCSV()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-xs">엑셀(CSV) 다운로드</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-left text-xs sm:text-sm">
+          <thead class="bg-slate-50 border-b text-slate-600">
+            <tr>
+              <th class="p-3">양식</th>
+              <th class="p-3">소속 / 지사</th>
+              <th class="p-3">공사팀명 (ID)</th>
+              <th class="p-3">작성자</th>
+              <th class="p-3">작성일</th>
+              <th class="p-3">승인상태</th>
+              <th class="p-3 text-right">관리</th>
+            </tr>
+          </thead>
+          <tbody id="hqTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- [관리 탭 2] 월간 현황 매트릭스 -->
+    <section id="hqSecMatrix" class="hidden space-y-4">
+      <div class="bg-white rounded-xl border shadow-sm p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-slate-800 text-base">월간 관리감독자 제출·서명 현황</h3>
+            <p class="text-xs text-slate-500">O: 제출+서명완료 / X: 미제출</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <input id="matrixMonth" type="month" onchange="loadMatrix()" class="border rounded-lg px-2.5 py-1.5" />
+            <select id="matrixAffiliation" onchange="renderMatrix()" class="border rounded-lg px-2.5 py-1.5">
+              <option value="ALL">전체 소속(지점)</option>
+            </select>
+            <select id="matrixStatus" onchange="renderMatrix()" class="border rounded-lg px-2.5 py-1.5">
+              <option value="ALL">전체 상태</option>
+              <option value="O">완료 (O)</option>
+              <option value="X">미제출 (X)</option>
+            </select>
+            <button onclick="copyReminder()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold">미제출자 독촉 문자 복사</button>
+          </div>
+        </div>
+        <div id="matrixSummary" class="flex flex-wrap gap-2 text-xs"></div>
+        <div id="matrixGrid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- [관리 탭 3] 관리감독자 명단 (첨부 양식 7열 그대로 지원) -->
+    <section id="hqSecPeople" class="hidden space-y-4">
+      <div class="hq-only grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-slate-800 text-sm">📊 관리감독자 엑셀 업로드 (첨부 양식 그대로)</h3>
+            <span id="supCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700">현재 0명</span>
+          </div>
+          <p class="text-xs text-slate-500"><b>소속 | 블루체크ID | 지사 | 공사팀명 | 팀장여부 | 공사팀직원명 | 연락처</b> 엑셀 파일을 그대로 업로드하면 현장 로그인 계정이 자동 세팅됩니다.</p>
+          <div>
+            <button onclick="downloadTemplate()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">📥 관리감독자 양식 다운로드</button>
+          </div>
+          <div class="border-t pt-3 space-y-2">
+            <input id="supFileInput" type="file" accept=".xlsx,.csv" class="w-full text-xs border rounded-lg p-2 bg-slate-50" />
+            <div class="flex items-center justify-between gap-2">
+              <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                <input id="supReplaceCheck" type="checkbox" checked class="rounded" />
+                기존 명단 덮어쓰기
+              </label>
+              <button onclick="uploadSupervisors()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">엑셀 업로드</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+          <h3 class="font-bold text-slate-800 text-sm">➕ 관리감독자 개별 추가</h3>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <input id="newSupAff" type="text" placeholder="소속 (예: 서울지점)" class="border rounded-lg px-3 py-2" />
+            <input id="newSupCode" type="text" placeholder="블루체크ID (예: BK002074)" class="border rounded-lg px-3 py-2" />
+            <input id="newSupBranch" type="text" placeholder="지사 (예: 강서지사)" class="border rounded-lg px-3 py-2" />
+            <input id="newSupTeam" type="text" placeholder="공사팀명 (예: 강서_홍길동팀)" class="border rounded-lg px-3 py-2" />
+            <input id="newSupName" type="text" placeholder="공사팀직원명 (예: 홍길동)" class="border rounded-lg px-3 py-2" />
+            <input id="newSupPhone" type="text" placeholder="연락처 (뒤4자리=PW)" class="border rounded-lg px-3 py-2" />
+          </div>
+          <div class="flex justify-end">
+            <button onclick="addSingleSupervisor()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">추가</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <div class="p-3 border-b flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-700">등록된 관리감독자 명단</span>
+          <input id="supSearchInput" oninput="renderSupervisorTable()" type="text" placeholder="소속/지사/ID/팀/이름 필터" class="border rounded-lg px-3 py-1 text-xs w-48" />
+        </div>
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b text-slate-600">
+            <tr>
+              <th class="p-2.5 w-10 text-center">No</th>
+              <th class="p-2.5">소속</th>
+              <th class="p-2.5">블루체크ID</th>
+              <th class="p-2.5">지사</th>
+              <th class="p-2.5">공사팀명</th>
+              <th class="p-2.5">직원명</th>
+              <th class="p-2.5">연락처 (뒤4자리=PW)</th>
+              <th class="hq-only p-2.5 text-right">관리</th>
+            </tr>
+          </thead>
+          <tbody id="supTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- [관리 탭 4 - 본사 전용] 안전용품 지급내역 업로드 -->
+    <section id="hqSecDist" class="hidden space-y-4">
+      <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-slate-800 text-sm">📦 본사 안전용품 지급내역 엑셀 업로드</h3>
+          <span id="distCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">총 0건</span>
+        </div>
+        <p class="text-xs text-slate-500">본사에서 지급한 내역을 엑셀로 업로드하면, 해당 공사팀 로그인 시 <b>[3. 안전용품지급확인]</b> 화면에 자동 표시되어 확인 서명만 하고 제출할 수 있습니다.</p>
+        <div>
+          <button onclick="downloadDistTemplate()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">📥 지급내역 업로드 양식 다운로드</button>
+        </div>
+        <div class="border-t pt-3 flex flex-wrap items-center justify-between gap-2">
+          <input id="distFileInput" type="file" accept=".xlsx,.csv" class="flex-1 text-xs border rounded-lg p-2 bg-slate-50" />
+          <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+            <input id="distReplaceCheck" type="checkbox" class="rounded" />
+            기존 미확인 건 덮어쓰기
+          </label>
+          <button onclick="uploadDistributions()" class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold">지급내역 업로드</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b text-slate-600">
+            <tr>
+              <th class="p-2.5">소속 / 지사 / ID</th>
+              <th class="p-2.5">수령자</th>
+              <th class="p-2.5">제품명</th>
+              <th class="p-2.5">모델/계산서</th>
+              <th class="p-2.5 text-center">수량</th>
+              <th class="p-2.5">지급일</th>
+              <th class="p-2.5">현장확인</th>
+              <th class="p-2.5 text-right">관리</th>
+            </tr>
+          </thead>
+          <tbody id="distTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- [관리 탭 5 - 본사 전용] 안전장구 구매 요청서 양식 업로드 -->
+    <section id="hqSecReqForm" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-slate-800 text-sm">📝 안전장구 구매 요청서 엑셀 업로드 (원본 그대로)</h3>
+            <span id="reqItemCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700">현재 0개</span>
+          </div>
+          <p class="text-xs text-slate-500">첨부하신 <b>안전장구 구매 요청서.xlsx</b> 파일을 그대로 업로드하면 구분·제품명·연결된 제품옵션·단위가 자동 반영됩니다.</p>
+          <div>
+            <button onclick="downloadReqFormTemplate()" class="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">📥 품목 마스터 엑셀 다운로드</button>
+          </div>
+          <div class="border-t pt-3 space-y-2">
+            <input id="reqFormFileInput" type="file" accept=".xlsx,.csv" class="w-full text-xs border rounded-lg p-2 bg-slate-50" />
+            <div class="flex items-center justify-between">
+              <label class="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                <input id="reqFormReplaceCheck" type="checkbox" checked class="rounded" />
+                기존 품목 덮어쓰기
+              </label>
+              <button onclick="uploadReqFormItems()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold">양식 업로드</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+          <h3 class="font-bold text-slate-800 text-sm">➕ 구매 신청 품목 개별 추가</h3>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <input id="newReqCat" type="text" placeholder="구분 (예: 개인보호구)" class="border rounded-lg px-3 py-2" />
+            <input id="newReqName" type="text" placeholder="제품명 (예: 안전모)" class="border rounded-lg px-3 py-2" />
+            <input id="newReqSpec" type="text" placeholder="제품옵션 (예: 투명창보안경)" class="border rounded-lg px-3 py-2" />
+            <input id="newReqUnit" type="text" value="EA" placeholder="단위 (예: EA, 세트, 박스)" class="border rounded-lg px-3 py-2" />
+          </div>
+          <div class="flex justify-end">
+            <button onclick="addSingleReqItem()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">품목 추가</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b text-slate-600">
+            <tr>
+              <th class="p-2.5 w-10 text-center">No</th>
+              <th class="p-2.5">구분</th>
+              <th class="p-2.5">제품명</th>
+              <th class="p-2.5">연결된 제품옵션</th>
+              <th class="p-2.5">단위</th>
+              <th class="p-2.5 text-right">관리</th>
+            </tr>
+          </thead>
+          <tbody id="reqFormTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- [관리 탭 6 - 본사 전용] 본사/지점 개인 계정 관리 -->
+    <section id="hqSecAccounts" class="hidden space-y-4">
+      <div class="bg-white rounded-xl border shadow-sm p-4 space-y-3">
+        <h3 class="font-bold text-slate-800 text-sm">🔐 본사 / 지점 개인 로그인 계정 등록</h3>
+        <p class="text-xs text-slate-500"><b>지점(BRANCH)</b> 계정은 해당 소속 지점(예: <code>서울지점</code>, <code>영남지점</code>, <code>충청지점</code>, <code>호남지점</code>)의 전체 지사 데이터를 조회·승인할 수 있습니다.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+          <select id="accRole" onchange="toggleAccBranch()" class="border rounded-lg px-3 py-2 bg-white font-bold">
+            <option value="BRANCH">지점 (해당 지점그룹)</option>
+            <option value="HQ">본사 (전체 권한)</option>
+          </select>
+          <input id="accBranch" type="text" placeholder="소속 지점명 (예: 서울지점)" class="border rounded-lg px-3 py-2" />
+          <input id="accName" type="text" placeholder="담당자 성명" class="border rounded-lg px-3 py-2" />
+          <input id="accUsername" type="text" placeholder="개인 아이디" class="border rounded-lg px-3 py-2" />
+          <input id="accPassword" type="text" placeholder="개인 비밀번호" class="border rounded-lg px-3 py-2" />
+        </div>
+        <div class="flex justify-end">
+          <button onclick="createAdminAccount()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">계정 등록</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl border shadow-sm overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 border-b text-slate-600">
+            <tr>
+              <th class="p-2.5">권한 구분</th>
+              <th class="p-2.5">소속 지점</th>
+              <th class="p-2.5">담당자 성명</th>
+              <th class="p-2.5">로그인 아이디</th>
+              <th class="p-2.5">등록일시</th>
+              <th class="p-2.5 text-right">관리</th>
+            </tr>
+          </thead>
+          <tbody id="accTableBody" class="divide-y"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- 상세 보기 / 원본 양식 인쇄 / 이미지 저장 / 승인 모달 -->
+  <div id="detailModal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-center justify-center p-3">
+    <div id="detailModalBox" class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl">
+      <div class="p-4 border-b flex items-center justify-between sticky top-0 bg-white no-print">
+        <h3 class="font-bold text-slate-800">원본 양식 미리보기 및 승인/출력</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+      </div>
+      <div id="printArea" class="p-6 bg-white"></div>
+      <div class="p-4 border-t bg-slate-50 flex flex-wrap items-center justify-between gap-2 no-print">
+        <div class="flex flex-wrap items-center gap-2 flex-1">
+          <input id="hqCommentInput" type="text" placeholder="검토 의견 / 보완 사유 입력" class="flex-1 min-w-[180px] border rounded-lg px-3 py-2 text-xs bg-white" />
+          <button onclick="reviewDoc('REJECTED')" class="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold">보완요청</button>
+          <button onclick="reviewDoc('APPROVED')" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold">승인</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="saveReportAsImage()" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold">🖼️ 이미지(PNG) 저장</button>
+          <button onclick="window.print()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">🖨️ 인쇄 / PDF 저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const GEARS = ["안전화", "안전모", "안전장갑", "분진마스크", "전도방지대", "미끄럼 방지패드", "웨빙띠", "안전대"];
+    const DOC_LABELS = {
+      QUARTERLY: "분기안전점검일지",
+      ADHOC: "수시안전점검일지",
+      EQUIPMENT: "안전용품 지급내역 확인서",
+      SAFETY_REQUEST: "안전장구 구매 신청서",
+    };
+
+    let currentUser = null;
+    let currentForm = "QUARTERLY";
+    let currentDetailId = null;
+    let currentDetailItem = null;
+
+    let myDistributions = [];
+    let fieldReqItems = [];
+    let matrixCache = [];
+    let supervisorsCache = [];
+    let distCache = [];
+    let reqFormCache = [];
+    let accountsCache = [];
+
+    let canvas = null;
+    let ctx = null;
+    let drawing = false;
+    let modalHasInk = false;
+    let savedSigBlob = null;
+    let savedSigDataUrl = null;
+    let lockedScrollY = 0;
+
+    let deferredPwaPrompt = null;
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      document.getElementById("fDate").value = todayStr;
+      document.getElementById("matrixMonth").value = todayStr.slice(0, 7);
+
+      renderGearInputs();
+      initSignaturePad();
+      initPWA();
+
+      const savedToken = localStorage.getItem("auth_token");
+      if (savedToken) {
+        try {
+          const res = await fetch("/api/v1/auth/me", { headers: { "X-Auth-Token": savedToken } });
+          if (res.ok) {
+            const data = await res.json();
+            applyLoggedInUser(data.user);
+            return;
+          }
+        } catch (_) {}
+        localStorage.removeItem("auth_token");
+      }
+      showLoginScreen();
+    });
+
+    // ==================== PWA ====================
+    function initPWA() {
+      if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+      if (isStandalone || sessionStorage.getItem("pwa_banner_dismissed") === "1") return;
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredPwaPrompt = e;
+        document.getElementById("btnPwaInstall").textContent = "📲 앱 설치";
+        document.getElementById("pwaInstallBanner").classList.remove("hidden");
+      });
+      window.addEventListener("appinstalled", () => {
+        document.getElementById("pwaInstallBanner").classList.add("hidden");
+        showToast("앱 설치 완료! 홈 화면 아이콘으로 실행하세요.");
+      });
+      if (isIos && !isStandalone) {
+        document.getElementById("pwaBannerText").textContent = "아이폰 홈 화면에 추가해 앱처럼 사용할 수 있습니다.";
+        document.getElementById("btnPwaInstall").textContent = "설치 방법";
+        document.getElementById("pwaInstallBanner").classList.remove("hidden");
+      }
+    }
+    async function triggerPwaInstall() {
+      if (deferredPwaPrompt) {
+        deferredPwaPrompt.prompt();
+        const choice = await deferredPwaPrompt.userChoice;
+        if (choice.outcome === "accepted") document.getElementById("pwaInstallBanner").classList.add("hidden");
+        deferredPwaPrompt = null;
+      } else if (isIos) {
+        document.getElementById("iosInstallModal").classList.remove("hidden");
+      } else {
+        showToast("브라우저 메뉴(⋮)에서 [홈 화면에 추가] 또는 [앱 설치]를 선택하세요.");
+      }
+    }
+    function dismissPwaBanner() { sessionStorage.setItem("pwa_banner_dismissed", "1"); document.getElementById("pwaInstallBanner").classList.add("hidden"); }
+    function closeIosInstallModal() { document.getElementById("iosInstallModal").classList.add("hidden"); }
+
+    // ==================== 공통 & 인증 ====================
+    function getToken() { return localStorage.getItem("auth_token") || ""; }
+
+    async function authFetch(url, options = {}) {
+      const headers = { ...(options.headers || {}), "X-Auth-Token": getToken() };
+      const res = await fetch(url, { ...options, headers });
+      if (res.status === 401) {
+        doLogout();
+        throw new Error("로그인 세션이 만료되었습니다. 다시 로그인해 주세요.");
+      }
+      return res;
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      setTimeout(() => t.classList.add("hidden"), 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function showIncompleteAlert(missingItems) {
+      document.getElementById("incompleteList").innerHTML = missingItems.map(m => `<li>${escapeHtml(m)}</li>`).join("");
+      document.getElementById("incompleteModal").classList.remove("hidden");
+      showToast("미완료 항목이 있음");
+    }
+    function closeIncompleteModal() { document.getElementById("incompleteModal").classList.add("hidden"); }
+
+    function showLoginScreen() {
+      currentUser = null;
+      document.getElementById("viewLogin").classList.remove("hidden");
+      document.getElementById("appHeader").classList.add("hidden");
+      document.getElementById("viewField").classList.add("hidden");
+      document.getElementById("viewAdmin").classList.add("hidden");
+      document.getElementById("loginPw").value = "";
+    }
+
+    async function doLogin() {
+      const username = document.getElementById("loginId").value.trim();
+      const password = document.getElementById("loginPw").value.trim();
+      if (!username || !password) return showToast("아이디와 비밀번호를 입력해 주세요.");
+      const btn = document.getElementById("btnLoginSubmit");
+      btn.disabled = true;
+      btn.textContent = "로그인 중...";
+      try {
+        const res = await fetch("/api/v1/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        const data = await res.json();
+        if (!res.ok) return showToast(data.detail || "로그인 실패");
+        localStorage.setItem("auth_token", data.token);
+        applyLoggedInUser(data.user);
+        showToast(`${data.user.name}님 환영합니다.`);
+      } catch (e) {
+        showToast("서버 연결 오류");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "로그인";
+      }
+    }
+
+    function doLogout() {
+      localStorage.removeItem("auth_token");
+      resetSavedSignature();
+      showLoginScreen();
+    }
+
+    function applyLoggedInUser(user) {
+      currentUser = user;
+      document.getElementById("viewLogin").classList.add("hidden");
+      document.getElementById("appHeader").classList.remove("hidden");
+
+      const badge = document.getElementById("roleBadge");
+      const info = document.getElementById("headerUserInfo");
+
+      if (user.role === "FIELD") {
+        badge.textContent = "현장 공사팀";
+        badge.className = "bg-blue-600 text-xs font-bold px-2 py-1 rounded";
+        info.textContent = `${user.affiliation ? user.affiliation + " · " : ""}${user.branch} (${user.name})`;
+
+        document.getElementById("viewField").classList.remove("hidden");
+        document.getElementById("viewAdmin").classList.add("hidden");
+
+        document.getElementById("fBranch").value = user.affiliation ? `${user.affiliation} / ${user.branch}` : user.branch;
+        document.getElementById("fTeamDisplay").value = `${user.team_name} (${user.team_code})`;
+        document.getElementById("fInspector").value = user.name || "";
+
+        loadMyDistributions();
+        loadFieldReqItems();
+      } else {
+        const isHQ = user.role === "HQ";
+        badge.textContent = isHQ ? "본사 전체관리" : `${user.branch} 지점관리`;
+        badge.className = isHQ ? "bg-indigo-600 text-xs font-bold px-2 py-1 rounded" : "bg-emerald-600 text-xs font-bold px-2 py-1 rounded";
+        info.textContent = isHQ ? `${user.name} (${user.username})` : `${user.branch} · ${user.name}`;
+
+        document.getElementById("viewField").classList.add("hidden");
+        document.getElementById("viewAdmin").classList.remove("hidden");
+        document.querySelectorAll(".hq-only").forEach(el => el.classList.toggle("hidden", !isHQ));
+
+        const hqAffSel = document.getElementById("hqAffiliation");
+        const matAffSel = document.getElementById("matrixAffiliation");
+        if (!isHQ) {
+          hqAffSel.innerHTML = `<option value="${escapeHtml(user.branch)}">${escapeHtml(user.branch)}</option>`;
+          hqAffSel.disabled = true;
+          matAffSel.innerHTML = `<option value="${escapeHtml(user.branch)}">${escapeHtml(user.branch)}</option>`;
+          matAffSel.disabled = true;
+        } else {
+          hqAffSel.disabled = false;
+          matAffSel.disabled = false;
+        }
+
+        switchHQTab("docs");
+        loadAdminData();
+      }
+    }
+
+    // ==================== 현장 등록 화면 로직 ====================
+    function switchForm(type) {
+      currentForm = type;
+      ["QUARTERLY", "ADHOC", "EQUIPMENT", "SAFETY_REQUEST"].forEach(t => {
+        document.getElementById("form" + t).classList.toggle("hidden", t !== type);
+        const btn = document.getElementById("tab" + t);
+        btn.className = t === type
+          ? "form-tab py-2.5 px-2 rounded-lg text-xs font-bold bg-blue-600 text-white shadow"
+          : "form-tab py-2.5 px-2 rounded-lg text-xs font-bold bg-white text-slate-600 border";
+      });
+      if (type === "EQUIPMENT") loadMyDistributions();
+      if (type === "SAFETY_REQUEST" && document.querySelectorAll(".purchase-row").length === 0) {
+        addPurchaseRow();
+      }
+    }
+
+    function renderGearInputs() {
+      const wrap = document.getElementById("qGearList");
+      wrap.innerHTML = GEARS.map((g, idx) => `
+        <div class="flex items-center justify-between gap-2 border rounded-lg px-3 py-2 bg-slate-50">
+          <span class="font-medium text-xs shrink-0">${g} *</span>
+          <div class="flex items-center gap-1.5">
+            <select id="gear_${idx}" class="border rounded px-2 py-1 text-xs font-bold bg-white">
+              <option value="">선택</option>
+              <option value="Y">Y</option>
+              <option value="N">N</option>
+            </select>
+            <input id="gear_etc_${idx}" type="text" placeholder="기타" class="w-20 border rounded px-1.5 py-1 text-[11px] bg-white" />
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function loadMyDistributions() {
+      try {
+        const res = await authFetch("/api/v1/field/my-distributions");
+        myDistributions = await res.json();
+        const wrap = document.getElementById("myDistList");
+        document.getElementById("chkAllDist").checked = false;
+
+        const pending = myDistributions.filter(d => d.status !== "CONFIRMED");
+        const confirmed = myDistributions.filter(d => d.status === "CONFIRMED");
+
+        if (!pending.length && !confirmed.length) {
+          wrap.innerHTML = `<div class="p-6 text-center text-slate-400 bg-slate-50 rounded-xl border">본사에서 등록된 안전용품 지급 내역이 없습니다.</div>`;
+          return;
+        }
+
+        let html = "";
+        if (pending.length) {
+          html += `<div class="text-[11px] font-bold text-amber-700 mb-1">미확인 지급 내역 (${pending.length}건) — 수령 여부를 체크해 주세요</div>`;
+          html += pending.map(d => `
+            <label class="flex items-center justify-between gap-3 p-3 rounded-xl border bg-amber-50/60 border-amber-200 cursor-pointer hover:bg-amber-50">
+              <div class="flex items-center gap-3">
+                <input type="checkbox" class="dist-check w-4 h-4 rounded" value="${d.id}" />
+                <div>
+                  <div class="font-bold text-slate-800">${escapeHtml(d.product_name)} <span class="text-blue-700">(${d.qty}개)</span></div>
+                  <div class="text-[11px] text-slate-500">모델/계산서: ${escapeHtml(d.model_no || "-")} · 지급일: ${escapeHtml(d.issue_date || "-")}</div>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900 shrink-0">확인필요</span>
+            </label>
+          `).join("");
+        } else {
+          html += `<div class="p-4 text-center text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-200 font-semibold">현재 미확인 지급 내역이 모두 확인 완료되었습니다.</div>`;
+        }
+
+        if (confirmed.length) {
+          html += `<div class="text-[11px] font-bold text-slate-500 pt-3 mb-1">기존 수령 확인 완료 (${confirmed.length}건)</div>`;
+          html += confirmed.slice(0, 10).map(d => `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg border bg-slate-50 text-slate-500">
+              <div><b>${escapeHtml(d.product_name)}</b> (${d.qty}개) · ${escapeHtml(d.issue_date || "-")}</div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">수령완료</span>
+            </div>
+          `).join("");
+        }
+        wrap.innerHTML = html;
+      } catch (e) {}
+    }
+
+    function toggleAllDist(checked) {
+      document.querySelectorAll(".dist-check").forEach(cb => cb.checked = checked);
+    }
+
+    // ==================== [양식 4] 안전장구 구매 신청서 (동일품목 -> 연결된 제품옵션만 필터링!) ====================
+    async function loadFieldReqItems() {
+      try {
+        const res = await authFetch("/api/v1/field/request-form-items");
+        fieldReqItems = await res.json();
+        const wrap = document.getElementById("purchaseRows");
+        if (wrap.children.length === 0) {
+          addPurchaseRow();
+        }
+      } catch (e) {}
+    }
+
+    function getUniqueCategories() {
+      return [...new Set(fieldReqItems.map(x => x.category).filter(Boolean))];
+    }
+
+    function addPurchaseRow() {
+      const wrap = document.getElementById("purchaseRows");
+      const cats = getUniqueCategories();
+      const div = document.createElement("div");
+      div.className = "purchase-row border-2 border-slate-200 rounded-xl p-3 bg-slate-50 space-y-2.5 text-xs";
+      div.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-indigo-700">신청 품목</span>
+          <button type="button" onclick="removePurchaseRow(this)" class="text-rose-500 hover:bg-rose-50 px-2 py-0.5 rounded font-bold">✕ 삭제</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">1. 구분 *</label>
+            <select onchange="onPurchaseCategoryChange(this)" class="pr-cat w-full border rounded-lg px-2.5 py-2 bg-white font-semibold">
+              <option value="">-- 구분 선택 --</option>
+              ${cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}
+              <option value="그외 신청품목">그외 신청품목 (직접입력)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">2. 제품명 (동일품목) *</label>
+            <select onchange="onPurchaseProductChange(this)" class="pr-prod w-full border rounded-lg px-2.5 py-2 bg-white font-semibold" disabled>
+              <option value="">구분을 먼저 선택</option>
+            </select>
+            <input type="text" placeholder="제품명 직접 입력" class="pr-prod-custom hidden w-full border border-indigo-400 rounded-lg px-2.5 py-2 bg-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">3. 제품옵션 (연결 아이템) *</label>
+            <select onchange="onPurchaseOptionChange(this)" class="pr-opt w-full border rounded-lg px-2.5 py-2 bg-white font-semibold" disabled>
+              <option value="">제품명을 먼저 선택</option>
+            </select>
+            <input type="text" placeholder="옵션/규격 직접 입력" class="pr-opt-custom hidden w-full border border-indigo-400 rounded-lg px-2.5 py-2 bg-white" />
+          </div>
+        </div>
+        <div class="grid grid-cols-12 gap-2 items-end">
+          <div class="col-span-4 sm:col-span-3">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">수량 *</label>
+            <input type="number" min="1" value="1" class="pr-qty w-full border rounded-lg px-2.5 py-2 bg-white text-center font-bold" />
+          </div>
+          <div class="col-span-3 sm:col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">단위</label>
+            <input type="text" value="EA" class="pr-unit w-full border rounded-lg px-2 py-2 bg-slate-100 text-center font-semibold text-slate-600" readonly />
+          </div>
+          <div class="col-span-5 sm:col-span-7">
+            <label class="block text-[11px] font-semibold text-slate-600 mb-1">요청사항 (안전화 사이즈 등)</label>
+            <input type="text" placeholder="예: 270mm / 긴급배송 요청 등" class="pr-note w-full border rounded-lg px-2.5 py-2 bg-white" />
+          </div>
+        </div>
+      `;
+      wrap.appendChild(div);
+    }
+
+    function removePurchaseRow(btn) {
+      const wrap = document.getElementById("purchaseRows");
+      btn.closest(".purchase-row").remove();
+      if (wrap.children.length === 0) addPurchaseRow();
+    }
+
+    function onPurchaseCategoryChange(catSel) {
+      const row = catSel.closest(".purchase-row");
+      const cat = catSel.value;
+      const prodSel = row.querySelector(".pr-prod");
+      const prodCustom = row.querySelector(".pr-prod-custom");
+      const optSel = row.querySelector(".pr-opt");
+      const optCustom = row.querySelector(".pr-opt-custom");
+      const unitInp = row.querySelector(".pr-unit");
+
+      if (cat === "그외 신청품목") {
+        prodSel.classList.add("hidden");
+        prodCustom.classList.remove("hidden");
+        optSel.classList.add("hidden");
+        optCustom.classList.remove("hidden");
+        unitInp.readOnly = false;
+        unitInp.classList.remove("bg-slate-100");
+        unitInp.classList.add("bg-white");
+        unitInp.value = "EA";
+        return;
+      }
+
+      prodSel.classList.remove("hidden");
+      prodCustom.classList.add("hidden");
+      optSel.classList.remove("hidden");
+      optCustom.classList.add("hidden");
+      unitInp.readOnly = true;
+      unitInp.classList.add("bg-slate-100");
+      unitInp.classList.remove("bg-white");
+
+      if (!cat) {
+        prodSel.innerHTML = `<option value="">구분을 먼저 선택</option>`;
+        prodSel.disabled = true;
+        optSel.innerHTML = `<option value="">제품명을 먼저 선택</option>`;
+        optSel.disabled = true;
+        unitInp.value = "EA";
+        return;
+      }
+
+      // 해당 구분의 중복 제거된 제품명만 표시
+      const products = [...new Set(fieldReqItems.filter(x => x.category === cat).map(x => x.item_name))];
+      prodSel.disabled = false;
+      prodSel.innerHTML = `<option value="">-- 제품명 선택 --</option>` + products.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
+      optSel.innerHTML = `<option value="">제품명을 먼저 선택</option>`;
+      optSel.disabled = true;
+      unitInp.value = "EA";
+    }
+
+    function onPurchaseProductChange(prodSel) {
+      const row = prodSel.closest(".purchase-row");
+      const cat = row.querySelector(".pr-cat").value;
+      const prod = prodSel.value;
+      const optSel = row.querySelector(".pr-opt");
+      const unitInp = row.querySelector(".pr-unit");
+      const noteInp = row.querySelector(".pr-note");
+
+      if (!prod) {
+        optSel.innerHTML = `<option value="">제품명을 먼저 선택</option>`;
+        optSel.disabled = true;
+        unitInp.value = "EA";
+        return;
+      }
+
+      // 선택한 동일 품목(구분 + 제품명)에 연결되는 제품옵션(아이템)만 필터링!
+      const linked = fieldReqItems.filter(x => x.category === cat && x.item_name === prod);
+      optSel.disabled = false;
+      optSel.innerHTML =
+        (linked.length > 1 ? `<option value="">-- 옵션 선택 --</option>` : "") +
+        linked.map(it => `<option value="${escapeHtml(it.spec_model || "-")}" data-unit="${escapeHtml(it.unit || "EA")}">${escapeHtml(it.spec_model || "-")}</option>`).join("");
+
+      if (linked.length === 1) {
+        optSel.selectedIndex = 0;
+        unitInp.value = linked[0].unit || "EA";
+      } else {
+        unitInp.value = linked[0]?.unit || "EA";
+      }
+
+      // 안전화 선택 시 발사이즈 안내
+      if (cat === "안전화") {
+        noteInp.placeholder = "발사이즈를 반드시 기재해 주세요 (예: 270mm)";
+      } else {
+        noteInp.placeholder = "예: 긴급배송 / 특이사항 기재";
+      }
+    }
+
+    function onPurchaseOptionChange(optSel) {
+      const row = optSel.closest(".purchase-row");
+      const selectedOpt = optSel.options[optSel.selectedIndex];
+      if (selectedOpt && selectedOpt.dataset.unit) {
+        row.querySelector(".pr-unit").value = selectedOpt.dataset.unit;
+      }
+    }
+
+    // ==================== 서명 모달 ====================
+    function lockBodyScroll() {
+      lockedScrollY = window.scrollY || window.pageYOffset || 0;
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${lockedScrollY}px`;
+      document.body.style.left = "0";
+      document.body.style.right = "0";
+      document.body.style.width = "100%";
+      document.body.style.overflow = "hidden";
+    }
+    function unlockBodyScroll() {
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.left = "";
+      document.body.style.right = "";
+      document.body.style.width = "";
+      document.body.style.overflow = "";
+      window.scrollTo(0, lockedScrollY);
+    }
+    function openSigModal() { lockBodyScroll(); document.getElementById("sigModal").classList.remove("hidden"); clearModalCanvas(); }
+    function closeSigModal() { document.getElementById("sigModal").classList.add("hidden"); unlockBodyScroll(); }
+
+    function initSignaturePad() {
+      canvas = document.getElementById("sigCanvas");
+      if (!canvas) return;
+      ctx = canvas.getContext("2d");
+      const setupStyle = () => { ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#0f172a"; };
+      setupStyle();
+      const getPos = (cx, cy) => {
+        const rect = canvas.getBoundingClientRect();
+        return { x: (cx - rect.left) * (canvas.width / (rect.width || 1)), y: (cy - rect.top) * (canvas.height / (rect.height || 1)) };
+      };
+      const startAt = (cx, cy) => {
+        setupStyle(); drawing = true;
+        if (!modalHasInk) { modalHasInk = true; document.getElementById("sigPlaceholder").classList.add("hidden"); }
+        const p = getPos(cx, cy); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.3, p.y + 0.3); ctx.stroke();
+      };
+      const moveTo = (cx, cy) => { if (!drawing) return; const p = getPos(cx, cy); ctx.lineTo(p.x, p.y); ctx.stroke(); };
+      const endDraw = () => { drawing = false; };
+
+      canvas.addEventListener("touchstart", (e) => { e.preventDefault(); }, { passive: false });
+      canvas.addEventListener("touchmove", (e) => { e.preventDefault(); }, { passive: false });
+
+      if (window.PointerEvent) {
+        canvas.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse" && e.button !== 0) return; e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} startAt(e.clientX, e.clientY); });
+        canvas.addEventListener("pointermove", (e) => { if (!drawing) return; e.preventDefault(); moveTo(e.clientX, e.clientY); });
+        canvas.addEventListener("pointerup", (e) => { try { canvas.releasePointerCapture(e.pointerId); } catch (_) {} endDraw(); });
+        canvas.addEventListener("pointercancel", endDraw);
+        canvas.addEventListener("lostpointercapture", endDraw);
+      } else {
+        canvas.addEventListener("mousedown", (e) => { e.preventDefault(); startAt(e.clientX, e.clientY); });
+        canvas.addEventListener("mousemove", (e) => { if (drawing) { e.preventDefault(); moveTo(e.clientX, e.clientY); } });
+        window.addEventListener("mouseup", endDraw);
+        canvas.addEventListener("touchstart", (e) => { const t = e.touches[0]; startAt(t.clientX, t.clientY); }, { passive: false });
+        canvas.addEventListener("touchmove", (e) => { if (drawing) { const t = e.touches[0]; moveTo(t.clientX, t.clientY); } }, { passive: false });
+        window.addEventListener("touchend", endDraw);
+      }
+    }
+
+    function clearModalCanvas() {
+      if (!ctx || !canvas) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      modalHasInk = false;
+      document.getElementById("sigPlaceholder").classList.remove("hidden");
+    }
+
+    async function confirmSignature() {
+      if (!modalHasInk) return showToast("서명란에 먼저 서명을 입력해 주세요.");
+      savedSigDataUrl = canvas.toDataURL("image/png");
+      savedSigBlob = await new Promise(res => canvas.toBlob(res, "image/png"));
+      document.getElementById("sigEmptyPrompt").classList.add("hidden");
+      const img = document.getElementById("sigPreviewImg");
+      img.src = savedSigDataUrl; img.classList.remove("hidden");
+      document.getElementById("sigResignHint").classList.remove("hidden");
+      document.getElementById("btnClearSavedSig").classList.remove("hidden");
+      const badge = document.getElementById("sigStatusBadge");
+      badge.textContent = "서명 완료";
+      badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-semibold";
+      closeSigModal();
+      showToast("서명이 적용되었습니다.");
+    }
+
+    function resetSavedSignature() {
+      savedSigBlob = null; savedSigDataUrl = null;
+      document.getElementById("sigEmptyPrompt").classList.remove("hidden");
+      document.getElementById("sigPreviewImg").classList.add("hidden");
+      document.getElementById("sigPreviewImg").src = "";
+      document.getElementById("sigResignHint").classList.add("hidden");
+      document.getElementById("btnClearSavedSig").classList.add("hidden");
+      const badge = document.getElementById("sigStatusBadge");
+      badge.textContent = "미입력";
+      badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-semibold";
+    }
+
+    // ==================== 필수 항목 검증 및 제출 ====================
+    function validateCurrentForm() {
+      const missing = [];
+      const inspect_date = document.getElementById("fDate").value;
+      if (!inspect_date) missing.push("작성일자 미입력");
+
+      if (currentForm === "QUARTERLY") {
+        if (!document.getElementById("q1").value) missing.push("체크리스트 1번 항목 미선택");
+        if (!document.getElementById("q2").value) missing.push("체크리스트 2번 항목 미선택");
+        if (!document.getElementById("q3").value) missing.push("체크리스트 3번 항목 미선택");
+        if (!document.getElementById("q4").value) missing.push("체크리스트 4번 항목 미선택");
+        const uncheckedGears = GEARS.filter((g, idx) => !document.getElementById("gear_" + idx).value);
+        if (uncheckedGears.length) missing.push(`안전장구 점검 미선택 (${uncheckedGears.join(", ")})`);
+        if (!document.getElementById("qPhoto").files[0]) missing.push("현장 장구류 점검 사진 미첨부");
+      } else if (currentForm === "ADHOC") {
+        if (!document.getElementById("aHq").value.trim()) missing.push("본부명 미입력");
+        if (!document.getElementById("aTime").value.trim()) missing.push("교육/점검 시간 미입력");
+        if (!document.getElementById("aContent").value.trim()) missing.push("교육/점검 내용 미입력");
+        if (!document.getElementById("aMembers").value.trim()) missing.push("참석 팀원 명단 미입력");
+        if (!document.getElementById("aPhoto1").files[0]) missing.push("교육/점검 사진 1 미첨부");
+      } else if (currentForm === "EQUIPMENT") {
+        if (!document.querySelectorAll(".dist-check:checked").length) {
+          missing.push("수령 확인할 지급 품목을 1건 이상 체크해 주세요");
+        }
+      } else if (currentForm === "SAFETY_REQUEST") {
+        const rows = document.querySelectorAll(".purchase-row");
+        if (!rows.length) {
+          missing.push("신청 품목을 1개 이상 추가해 주세요");
+        } else {
+          rows.forEach((row, idx) => {
+            const cat = row.querySelector(".pr-cat").value;
+            const isOther = cat === "그외 신청품목";
+            const prod = isOther ? row.querySelector(".pr-prod-custom").value.trim() : row.querySelector(".pr-prod").value;
+            const opt = isOther ? row.querySelector(".pr-opt-custom").value.trim() : row.querySelector(".pr-opt").value;
+            const qty = Number(row.querySelector(".pr-qty").value) || 0;
+            const note = row.querySelector(".pr-note").value.trim();
+            if (!cat) missing.push(`${idx + 1}번째 품목: 구분 미선택`);
+            else if (!prod) missing.push(`${idx + 1}번째 품목: 제품명 미선택/미입력`);
+            else if (!opt) missing.push(`${idx + 1}번째 품목: 제품옵션 미선택/미입력`);
+            if (qty < 1) missing.push(`${idx + 1}번째 품목: 수량 1 이상 입력 필요`);
+            if (cat === "안전화" && !note) missing.push(`${idx + 1}번째 품목(안전화): 요청사항란에 발사이즈 기재 필요`);
+          });
+        }
+      }
+
+      if (!savedSigBlob) missing.push("현장 확인 전자서명 미완료");
+      return missing;
+    }
+
+    async function compressPhoto(file, maxSide = 1280, quality = 0.75) {
+      return new Promise((resolve) => {
+        try {
+          const img = new Image();
+          const objUrl = URL.createObjectURL(file);
+          img.onload = () => {
+            URL.revokeObjectURL(objUrl);
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (!w || !h) return resolve({ blob: file, name: file.name || "photo.jpg" });
+
+            if (w > maxSide || h > maxSide) {
+              if (w >= h) {
+                h = Math.round((h * maxSide) / w);
+                w = maxSide;
+              } else {
+                w = Math.round((w * maxSide) / h);
+                h = maxSide;
+              }
+            }
+
+            const offCanvas = document.createElement("canvas");
+            offCanvas.width = w;
+            offCanvas.height = h;
+            const octx = offCanvas.getContext("2d");
+            octx.fillStyle = "#ffffff";
+            octx.fillRect(0, 0, w, h);
+            octx.drawImage(img, 0, 0, w, h);
+
+            offCanvas.toBlob((blob) => {
+              if (!blob) return resolve({ blob: file, name: file.name || "photo.jpg" });
+              const baseName = (file.name || "photo").replace(/\.[^.]+$/, "");
+              resolve({ blob, name: baseName + ".jpg" });
+            }, "image/jpeg", quality);
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(objUrl);
+            resolve({ blob: file, name: file.name || "photo.jpg" });
+          };
+          img.src = objUrl;
+        } catch (_) {
+          resolve({ blob: file, name: file.name || "photo.jpg" });
+        }
+      });
+    }
+
+    async function uploadFile(fileOrBlob, branch, fileKind, filename = "upload.png") {
+      let targetBlob = fileOrBlob;
+      let targetName = filename;
+
+      // 현장 사진(PHOTO)은 업로드 전 브라우저에서 최대 1280px / JPEG 75%로 자동 압축 (~200~300KB)
+      if (fileKind === "PHOTO" && fileOrBlob) {
+        const compressed = await compressPhoto(fileOrBlob, 1280, 0.75);
+        targetBlob = compressed.blob;
+        targetName = compressed.name;
+      }
+
+      const fd = new FormData();
+      fd.append("branch", branch);
+      fd.append("file_kind", fileKind);
+      fd.append("file", targetBlob, targetName);
+      const res = await authFetch("/api/v1/media/upload", { method: "POST", body: fd });
+      if (!res.ok) throw new Error("파일 업로드 실패");
+      return (await res.json()).url;
+    }
+
+    async function submitForm() {
+      const missing = validateCurrentForm();
+      if (missing.length > 0) return showIncompleteAlert(missing);
+
+      const branch = currentUser.branch;
+      const inspect_date = document.getElementById("fDate").value;
+      const btn = document.getElementById("btnSubmitSigned");
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "제출 중...";
+
+      try {
+        const signatureUrl = await uploadFile(savedSigBlob, branch, "SIGNATURE", "sign.png");
+        let payload = { signature_url: signatureUrl };
+
+        if (currentForm === "QUARTERLY") {
+          const photoFile = document.getElementById("qPhoto").files[0];
+          const photoUrl = await uploadFile(photoFile, branch, "PHOTO", photoFile.name);
+          payload.checks = {
+            q1: document.getElementById("q1").value,
+            q2: document.getElementById("q2").value,
+            q3: document.getElementById("q3").value,
+            q4: document.getElementById("q4").value,
+          };
+          payload.notes = {
+            missing_gear: document.getElementById("qNote1").value.trim(),
+            ladder_tape: document.getElementById("qNote2").value.trim(),
+            missing_id: document.getElementById("qNote3").value.trim(),
+          };
+          payload.gears = GEARS.map((g, idx) => ({
+            name: g,
+            status: document.getElementById("gear_" + idx).value,
+            etc: document.getElementById("gear_etc_" + idx).value.trim(),
+          }));
+          payload.photos = [photoUrl];
+        } else if (currentForm === "ADHOC") {
+          const p1 = document.getElementById("aPhoto1").files[0];
+          const p2 = document.getElementById("aPhoto2").files[0];
+          const photos = [await uploadFile(p1, branch, "PHOTO", p1.name)];
+          if (p2) photos.push(await uploadFile(p2, branch, "PHOTO", p2.name));
+          payload.category = document.getElementById("aType").value;
+          payload.hq_name = document.getElementById("aHq").value.trim();
+          payload.edu_time = document.getElementById("aTime").value.trim();
+          payload.content = document.getElementById("aContent").value.trim();
+          payload.members = document.getElementById("aMembers").value.trim();
+          payload.photos = photos;
+        } else if (currentForm === "EQUIPMENT") {
+          const checkedIds = [...document.querySelectorAll(".dist-check:checked")].map(cb => Number(cb.value));
+          const items = myDistributions.filter(d => checkedIds.includes(d.id)).map(d => ({
+            dist_id: d.id,
+            name: d.product_name,
+            model: d.model_no,
+            qty: d.qty,
+            issue_date: d.issue_date,
+          }));
+          payload.distribution_ids = checkedIds;
+          payload.items = items;
+        } else if (currentForm === "SAFETY_REQUEST") {
+          const items = [];
+          document.querySelectorAll(".purchase-row").forEach(row => {
+            const cat = row.querySelector(".pr-cat").value;
+            const isOther = cat === "그외 신청품목";
+            const prod = isOther ? row.querySelector(".pr-prod-custom").value.trim() : row.querySelector(".pr-prod").value;
+            const opt = isOther ? row.querySelector(".pr-opt-custom").value.trim() : row.querySelector(".pr-opt").value;
+            const qty = Number(row.querySelector(".pr-qty").value) || 1;
+            const unit = row.querySelector(".pr-unit").value.trim() || "EA";
+            const note = row.querySelector(".pr-note").value.trim();
+            items.push({ category: cat, name: prod, spec: opt, qty, unit, note });
+          });
+          payload.items = items;
+        }
+
+        const res = await authFetch("/api/v1/inspections", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            doc_type: currentForm,
+            inspect_date,
+            has_all_signatures: true,
+            payload,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "저장 오류");
+
+        resetSavedSignature();
+        document.getElementById("qPhoto").value = "";
+        document.getElementById("aPhoto1").value = "";
+        document.getElementById("aPhoto2").value = "";
+        if (currentForm === "EQUIPMENT") loadMyDistributions();
+        if (currentForm === "SAFETY_REQUEST") {
+          document.getElementById("purchaseRows").innerHTML = "";
+          addPurchaseRow();
+        }
+
+        document.getElementById("fieldDoneSummary").innerHTML = `
+          <div><b>양식구분:</b> ${escapeHtml(DOC_LABELS[currentForm] || currentForm)}</div>
+          <div><b>소속/지사:</b> ${escapeHtml(currentUser.affiliation || "")} ${escapeHtml(currentUser.branch)}</div>
+          <div><b>공사팀명:</b> ${escapeHtml(currentUser.team_name)} (${escapeHtml(currentUser.name)})</div>
+          <div><b>작성일자:</b> ${escapeHtml(inspect_date)}</div>
+          <div><b>서명상태:</b> <span class="text-blue-600 font-bold">서명 완료</span></div>
+        `;
+        document.getElementById("fieldDoneModal").classList.remove("hidden");
+      } catch (err) {
+        showToast("오류: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+
+    function closeFieldDoneModal() {
+      document.getElementById("fieldDoneModal").classList.add("hidden");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    // ==================== 본사 / 지점 관리 대시보드 ====================
+    function switchHQTab(tab) {
+      const map = { docs: "hqSecDocs", matrix: "hqSecMatrix", people: "hqSecPeople", dist: "hqSecDist", reqform: "hqSecReqForm", accounts: "hqSecAccounts" };
+      const btnMap = { docs: "hqTabDocs", matrix: "hqTabMatrix", people: "hqTabPeople", dist: "hqTabDist", reqform: "hqTabReqForm", accounts: "hqTabAccounts" };
+      Object.keys(map).forEach(k => {
+        document.getElementById(map[k]).classList.toggle("hidden", k !== tab);
+        const b = document.getElementById(btnMap[k]);
+        if (b && !b.classList.contains("hidden")) {
+          b.className = (b.classList.contains("hq-only") ? "hq-only " : "") + (k === tab
+            ? "px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-slate-900 text-white"
+            : "px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold bg-white border text-slate-600");
+        }
+      });
+    }
+
+    async function loadAdminData() {
+      try {
+        const tasks = [loadSupervisors(), loadInspections(), loadMatrix()];
+        if (currentUser && currentUser.role === "HQ") {
+          tasks.push(loadDistributions(), loadReqFormItems(), loadAdminAccounts());
+        }
+        await Promise.all(tasks);
+      } catch (e) { showToast(e.message); }
+    }
+
+    function syncAffiliationDropdowns(affs) {
+      if (!currentUser || currentUser.role !== "HQ") return;
+      ["hqAffiliation", "matrixAffiliation"].forEach(id => {
+        const el = document.getElementById(id);
+        const cur = el.value;
+        el.innerHTML = `<option value="ALL">전체 소속(지점)</option>` + affs.map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
+        if (affs.includes(cur)) el.value = cur;
+      });
+    }
+
+    async function loadInspections() {
+      const params = new URLSearchParams({
+        affiliation: document.getElementById("hqAffiliation").value,
+        doc_type: document.getElementById("hqType").value,
+        q: document.getElementById("hqSearch").value.trim(),
+      });
+      const res = await authFetch(`/api/v1/inspections?${params}`);
+      const list = await res.json();
+
+      document.getElementById("kpiTotal").textContent = list.length;
+      document.getElementById("kpiRequests").textContent = list.filter(x => x.doc_type === "SAFETY_REQUEST").length;
+      document.getElementById("kpiPending").textContent = list.filter(x => x.hq_status !== "APPROVED").length;
+      document.getElementById("kpiApproved").textContent = list.filter(x => x.hq_status === "APPROVED").length;
+
+      const tbody = document.getElementById("hqTableBody");
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="p-8 text-center text-slate-400">등록된 문서가 없습니다.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list.map(item => {
+        const hqMap = {
+          PENDING: `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600">검토대기</span>`,
+          APPROVED: `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">승인완료</span>`,
+          REJECTED: `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">보완요청</span>`,
+        };
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="p-3 font-semibold">${DOC_LABELS[item.doc_type] || item.doc_type}</td>
+            <td class="p-3">${item.affiliation ? `<span class="text-xs text-indigo-700 font-bold">[${escapeHtml(item.affiliation)}]</span> ` : ""}${escapeHtml(item.branch)}</td>
+            <td class="p-3">${escapeHtml(item.team_name)} ${item.team_code ? `<span class="text-slate-400 font-mono text-xs">(${escapeHtml(item.team_code)})</span>` : ""}</td>
+            <td class="p-3">${escapeHtml(item.inspector_name)}</td>
+            <td class="p-3">${escapeHtml(item.inspect_date)}</td>
+            <td class="p-3">${hqMap[item.hq_status] || item.hq_status}</td>
+            <td class="p-3 text-right">
+              <button onclick='openDetail(${JSON.stringify(item).replace(/'/g, "&#39;")})' class="px-2.5 py-1 bg-slate-800 text-white rounded text-xs font-semibold">상세/출력</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function downloadCSV() { window.location.href = `/api/v1/inspections/export-csv?token=${encodeURIComponent(getToken())}`; }
+    function downloadTemplate() { window.location.href = `/api/v1/supervisors/template?token=${encodeURIComponent(getToken())}`; }
+    function downloadDistTemplate() { window.location.href = `/api/v1/distributions/template?token=${encodeURIComponent(getToken())}`; }
+    function downloadReqFormTemplate() { window.location.href = `/api/v1/request-form-items/template?token=${encodeURIComponent(getToken())}`; }
+
+    // 월간 매트릭스
+    async function loadMatrix() {
+      const month = document.getElementById("matrixMonth").value;
+      const res = await authFetch(`/api/v1/dashboard/matrix?month=${encodeURIComponent(month)}`);
+      const data = await res.json();
+      matrixCache = data.items || [];
+      renderMatrix();
+    }
+    function renderMatrix() {
+      const aFilter = document.getElementById("matrixAffiliation").value;
+      const sFilter = document.getElementById("matrixStatus").value;
+      const byAff = {};
+      matrixCache.forEach(m => {
+        const key = m.affiliation || m.branch;
+        if (!byAff[key]) byAff[key] = { total: 0, done: 0 };
+        byAff[key].total += 1;
+        if (m.status === "O") byAff[key].done += 1;
+      });
+      document.getElementById("matrixSummary").innerHTML = Object.entries(byAff).map(([k, stat]) => `
+        <span class="px-2.5 py-1 rounded-full bg-slate-100 border font-semibold text-slate-700">${escapeHtml(k)}: <b class="text-blue-600">${stat.done}</b> / ${stat.total}명</span>
+      `).join("");
+
+      const filtered = matrixCache.filter(m => (aFilter === "ALL" || m.affiliation === aFilter || m.branch === aFilter) && (sFilter === "ALL" || m.status === sFilter));
+      const grid = document.getElementById("matrixGrid");
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="col-span-full py-6 text-center text-slate-400">해당 조건의 인원이 없습니다.</div>`;
+        return;
+      }
+      grid.innerHTML = filtered.map(m => {
+        const color = m.status === "O" ? "bg-emerald-50 border-emerald-300 text-emerald-800" : "bg-rose-50 border-rose-300 text-rose-800";
+        return `
+          <div class="border rounded-lg p-2.5 flex items-center justify-between ${color}">
+            <div class="truncate pr-1">
+              <div class="font-bold truncate">${escapeHtml(m.branch)} · ${escapeHtml(m.name)}</div>
+              <div class="text-[11px] opacity-80 truncate">${escapeHtml(m.team_code)} (${m.count}건)</div>
+            </div>
+            <div class="text-lg font-extrabold shrink-0">${m.status}</div>
+          </div>
+        `;
+      }).join("");
+    }
+    function copyReminder() {
+      const aFilter = document.getElementById("matrixAffiliation").value;
+      const targets = matrixCache.filter(m => m.status !== "O" && (aFilter === "ALL" || m.affiliation === aFilter || m.branch === aFilter));
+      if (!targets.length) return showToast("모든 대상 인원이 제출 완료했습니다!");
+      const names = targets.map(t => `${t.branch} ${t.name}(${t.team_code})`).join(", ");
+      navigator.clipboard.writeText(`[안전관리 안내] 당월 현장 안전점검 미제출 팀 안내드립니다.\n대상(${targets.length}명): ${names}`).then(() => showToast("독촉 문자가 복사되었습니다."));
+    }
+
+    // 관리감독자 명단
+    async function loadSupervisors() {
+      const res = await authFetch("/api/v1/supervisors");
+      supervisorsCache = await res.json();
+      document.getElementById("supCountBadge").textContent = `현재 ${supervisorsCache.length}명 등록`;
+      const affs = [...new Set(supervisorsCache.map(s => s.affiliation).filter(Boolean))];
+      syncAffiliationDropdowns(affs);
+      renderSupervisorTable();
+    }
+    function renderSupervisorTable() {
+      const q = document.getElementById("supSearchInput").value.trim().toLowerCase();
+      const filtered = supervisorsCache.filter(s =>
+        !q || (s.affiliation || "").toLowerCase().includes(q) || s.branch.toLowerCase().includes(q) || (s.team_code || "").toLowerCase().includes(q) || s.team_name.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
+      );
+      const isHQ = currentUser && currentUser.role === "HQ";
+      const tbody = document.getElementById("supTableBody");
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-400">등록된 명단이 없습니다.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = filtered.map((s, idx) => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5 text-center text-slate-400">${idx + 1}</td>
+          <td class="p-2.5 font-semibold text-indigo-700">${escapeHtml(s.affiliation || "-")}</td>
+          <td class="p-2.5 font-mono font-bold text-blue-700">${escapeHtml(s.team_code)}</td>
+          <td class="p-2.5">${escapeHtml(s.branch)}</td>
+          <td class="p-2.5">${escapeHtml(s.team_name)}</td>
+          <td class="p-2.5 font-bold">${escapeHtml(s.name)}</td>
+          <td class="p-2.5 text-slate-500">${escapeHtml(s.phone || "-")}</td>
+          ${isHQ ? `<td class="p-2.5 text-right"><button onclick="deleteSupervisor(${s.id})" class="px-2 py-1 bg-rose-50 text-rose-600 rounded font-semibold">삭제</button></td>` : ""}
+        </tr>
+      `).join("");
+    }
+    async function uploadSupervisors() {
+      const file = document.getElementById("supFileInput").files[0];
+      if (!file) return showToast("업로드할 엑셀 파일을 선택해 주세요.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("replace_existing", document.getElementById("supReplaceCheck").checked ? "true" : "false");
+      const res = await authFetch("/api/v1/supervisors/import", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || "업로드 실패");
+      showToast(`현장 관리감독자 ${data.imported}명 등록 완료! (총 ${data.total}명)`);
+      document.getElementById("supFileInput").value = "";
+      loadAdminData();
+    }
+    async function addSingleSupervisor() {
+      const body = {
+        affiliation: document.getElementById("newSupAff").value.trim(),
+        team_code: document.getElementById("newSupCode").value.trim(),
+        branch: document.getElementById("newSupBranch").value.trim(),
+        team_name: document.getElementById("newSupTeam").value.trim(),
+        name: document.getElementById("newSupName").value.trim(),
+        phone: document.getElementById("newSupPhone").value.trim(),
+      };
+      if (!body.affiliation || !body.team_code || !body.branch || !body.team_name || !body.name || !body.phone) return showToast("모든 항목을 입력해 주세요.");
+      const res = await authFetch("/api/v1/supervisors", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || "등록 실패");
+      ["newSupAff", "newSupCode", "newSupBranch", "newSupTeam", "newSupName", "newSupPhone"].forEach(id => document.getElementById(id).value = "");
+      showToast("관리감독자 계정이 등록되었습니다.");
+      loadAdminData();
+    }
+    async function deleteSupervisor(id) {
+      if (!confirm("해당 인원을 삭제할까요?")) return;
+      const res = await authFetch(`/api/v1/supervisors/${id}`, { method: "DELETE" });
+      if (res.ok) { showToast("삭제되었습니다."); loadAdminData(); }
+    }
+
+    // 본사 지급내역 관리
+    async function loadDistributions() {
+      const res = await authFetch("/api/v1/distributions");
+      distCache = await res.json();
+      document.getElementById("distCountBadge").textContent = `총 ${distCache.length}건`;
+      const tbody = document.getElementById("distTableBody");
+      if (!distCache.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-400">업로드된 지급내역이 없습니다.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = distCache.map(d => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5">${d.affiliation ? `[${escapeHtml(d.affiliation)}] ` : ""}${escapeHtml(d.branch)} / <span class="font-mono font-bold text-blue-700">${escapeHtml(d.team_code)}</span></td>
+          <td class="p-2.5 font-bold">${escapeHtml(d.recipient_name)}</td>
+          <td class="p-2.5 font-semibold">${escapeHtml(d.product_name)}</td>
+          <td class="p-2.5 text-slate-500">${escapeHtml(d.model_no || "-")}</td>
+          <td class="p-2.5 text-center font-bold">${d.qty}</td>
+          <td class="p-2.5">${escapeHtml(d.issue_date || "-")}</td>
+          <td class="p-2.5">${d.status === "CONFIRMED" ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">서명완료</span>` : `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">확인대기</span>`}</td>
+          <td class="p-2.5 text-right"><button onclick="deleteDistribution(${d.id})" class="px-2 py-1 bg-rose-50 text-rose-600 rounded font-semibold">삭제</button></td>
+        </tr>
+      `).join("");
+    }
+    async function uploadDistributions() {
+      const file = document.getElementById("distFileInput").files[0];
+      if (!file) return showToast("업로드할 지급내역 엑셀 파일을 선택해 주세요.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("replace_pending", document.getElementById("distReplaceCheck").checked ? "true" : "false");
+      const res = await authFetch("/api/v1/distributions/import", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || "업로드 실패");
+      showToast(`지급내역 ${data.imported}건 업로드 완료!`);
+      document.getElementById("distFileInput").value = "";
+      loadDistributions();
+    }
+    async function deleteDistribution(id) {
+      if (!confirm("해당 지급내역을 삭제할까요?")) return;
+      const res = await authFetch(`/api/v1/distributions/${id}`, { method: "DELETE" });
+      if (res.ok) { showToast("삭제되었습니다."); loadDistributions(); }
+    }
+
+    // 안전장구 구매 요청서 품목 관리
+    async function loadReqFormItems() {
+      const res = await authFetch("/api/v1/request-form-items");
+      reqFormCache = await res.json();
+      document.getElementById("reqItemCountBadge").textContent = `현재 ${reqFormCache.length}개`;
+      const tbody = document.getElementById("reqFormTableBody");
+      if (!reqFormCache.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-400">등록된 품목이 없습니다.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = reqFormCache.map((it, idx) => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5 text-center text-slate-400">${idx + 1}</td>
+          <td class="p-2.5 font-semibold text-indigo-700">${escapeHtml(it.category || "-")}</td>
+          <td class="p-2.5 font-bold">${escapeHtml(it.item_name)}</td>
+          <td class="p-2.5">${escapeHtml(it.spec_model || "-")}</td>
+          <td class="p-2.5">${escapeHtml(it.unit || "EA")}</td>
+          <td class="p-2.5 text-right"><button onclick="deleteReqFormItem(${it.id})" class="px-2 py-1 bg-rose-50 text-rose-600 rounded font-semibold">삭제</button></td>
+        </tr>
+      `).join("");
+    }
+    async function uploadReqFormItems() {
+      const file = document.getElementById("reqFormFileInput").files[0];
+      if (!file) return showToast("업로드할 안전장구 구매 요청서 엑셀 파일을 선택해 주세요.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("replace_existing", document.getElementById("reqFormReplaceCheck").checked ? "true" : "false");
+      const res = await authFetch("/api/v1/request-form-items/import", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || "업로드 실패");
+      showToast(`안전장구 품목 ${data.imported}개 반영 완료!`);
+      document.getElementById("reqFormFileInput").value = "";
+      loadReqFormItems();
+    }
+    async function addSingleReqItem() {
+      const body = {
+        category: document.getElementById("newReqCat").value.trim(),
+        item_name: document.getElementById("newReqName").value.trim(),
+        spec_model: document.getElementById("newReqSpec").value.trim() || "-",
+        unit: document.getElementById("newReqUnit").value.trim() || "EA",
+      };
+      if (!body.category || !body.item_name) return showToast("구분과 제품명을 입력해 주세요.");
+      const res = await authFetch("/api/v1/request-form-items", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.ok) {
+        ["newReqCat", "newReqName", "newReqSpec"].forEach(id => document.getElementById(id).value = "");
+        showToast("추가되었습니다.");
+        loadReqFormItems();
+      }
+    }
+    async function deleteReqFormItem(id) {
+      if (!confirm("해당 품목을 삭제할까요?")) return;
+      const res = await authFetch(`/api/v1/request-form-items/${id}`, { method: "DELETE" });
+      if (res.ok) { showToast("삭제되었습니다."); loadReqFormItems(); }
+    }
+
+    // 본사/지점 개인 계정 관리
+    function toggleAccBranch() {
+      const isHQ = document.getElementById("accRole").value === "HQ";
+      const b = document.getElementById("accBranch");
+      b.disabled = isHQ;
+      b.placeholder = isHQ ? "(본사는 전체 지점 권한)" : "소속 지점명 (예: 서울지점)";
+      if (isHQ) b.value = "";
+    }
+    async function loadAdminAccounts() {
+      const res = await authFetch("/api/v1/admin-accounts");
+      accountsCache = await res.json();
+      const tbody = document.getElementById("accTableBody");
+      tbody.innerHTML = accountsCache.map(a => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5">${a.role === "HQ" ? `<span class="px-2 py-0.5 rounded-full font-bold bg-indigo-100 text-indigo-700">본사</span>` : `<span class="px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-700">지점</span>`}</td>
+          <td class="p-2.5 font-semibold">${a.role === "HQ" ? "전체 지점" : escapeHtml(a.branch)}</td>
+          <td class="p-2.5 font-bold">${escapeHtml(a.name)}</td>
+          <td class="p-2.5 font-mono">${escapeHtml(a.username)}</td>
+          <td class="p-2.5 text-slate-500">${escapeHtml(a.created_at)}</td>
+          <td class="p-2.5 text-right"><button onclick="deleteAdminAccount(${a.id})" class="px-2 py-1 bg-rose-50 text-rose-600 rounded font-semibold">삭제</button></td>
+        </tr>
+      `).join("");
+    }
+    async function createAdminAccount() {
+      const body = {
+        role: document.getElementById("accRole").value,
+        branch: document.getElementById("accBranch").value.trim(),
+        name: document.getElementById("accName").value.trim(),
+        username: document.getElementById("accUsername").value.trim(),
+        password: document.getElementById("accPassword").value.trim(),
+      };
+      const res = await authFetch("/api/v1/admin-accounts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || "계정 등록 실패");
+      ["accBranch", "accName", "accUsername", "accPassword"].forEach(id => document.getElementById(id).value = "");
+      showToast("관리자 계정이 등록되었습니다.");
+      loadAdminAccounts();
+    }
+    async function deleteAdminAccount(id) {
+      if (!confirm("해당 관리자 계정을 삭제할까요?")) return;
+      const res = await authFetch(`/api/v1/admin-accounts/${id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.detail || "삭제 실패");
+      showToast("삭제되었습니다.");
+      loadAdminAccounts();
+    }
+
+    // ==================== 원본 양식 출력 (문서번호 미표시!) ====================
+    function renderYN(val) {
+      const yCls = val === "Y" ? "yn-mark yn-selected" : "yn-mark text-slate-400";
+      const nCls = val === "N" ? "yn-mark yn-selected" : "yn-mark text-slate-400";
+      return `<td class="text-center w-10"><span class="${yCls}">Y</span></td><td class="text-center w-10"><span class="${nCls}">N</span></td>`;
+    }
+
+    function openDetail(item) {
+      currentDetailId = item.id;
+      currentDetailItem = item;
+      document.getElementById("hqCommentInput").value = item.hq_comment || "";
+
+      const p = item.payload || {};
+      const sigImg = p.signature_url
+        ? `<img src="${p.signature_url}" crossorigin="anonymous" alt="개인서명" class="inline-block max-h-12 max-w-[110px] object-contain align-middle" />`
+        : `<span class="text-rose-600 font-bold text-[11px]">(미서명)</span>`;
+
+      let html = "";
+
+      if (item.doc_type === "QUARTERLY") {
+        const photoUrl = (p.photos && p.photos[0]) ? p.photos[0] : null;
+        const photoCell = photoUrl
+          ? `<img src="${photoUrl}" crossorigin="anonymous" alt="현장사진" class="w-full h-56 object-contain mx-auto" />`
+          : `<div class="h-56 flex items-center justify-center text-slate-400 text-xs">사진 미첨부<br/>(4 x 3)</div>`;
+        const gears = p.gears || GEARS.map(g => ({ name: g, status: "Y", etc: "" }));
+        const gearRows = gears.map((g, idx) => `
+          <tr>
+            ${idx === 0 ? `<th rowspan="${gears.length}" class="w-12 leading-tight">안<br/>전<br/>장<br/>구<br/><br/>유<br/>/<br/>무</th>` : ""}
+            <td class="font-medium w-28">${escapeHtml(g.name)}</td>
+            ${renderYN(g.status)}
+            <td class="text-xs text-slate-600">기타 : ${escapeHtml(g.etc || "")}</td>
+            ${idx === 0 ? `<td rowspan="${gears.length}" class="w-52 text-center bg-white">${photoCell}</td>` : ""}
+          </tr>
+        `).join("");
+
+        html = `
+          <div class="report-title">분기안전점검 Check list</div>
+          <div class="text-right text-xs text-slate-600 mb-2">점검일: <b>${escapeHtml(item.inspect_date)}</b></div>
+          <table class="report-table mb-4">
+            <thead><tr><th>점검 항목</th><th class="w-10">Y</th><th class="w-10">N</th></tr></thead>
+            <tbody>
+              <tr><td>1. 설치협력사(대표 및 담당자)를 통해 정기적인 안전교육을 받고 있는지 여부</td>${renderYN(p.checks?.q1)}</tr>
+              <tr><td>2. 현장투입 전 작업에 위험이 있을 정도의 설치매니저 피로도 체크 (과음/신체 피로도 이상 없을 시 Y)</td>${renderYN(p.checks?.q2)}</tr>
+              <tr><td>3. 안전장구 구비 (안전화, 안전모, 안전장갑, 분진마스크, 전도방지대, 미끄럼방지패드, 웨빙띠, 안전대 전체 양호 시 Y)</td>${renderYN(p.checks?.q3)}</tr>
+              <tr><td>4. 설치매니저 신분증 패용(소지) 여부 (전체 양호 시 Y)</td>${renderYN(p.checks?.q4)}</tr>
+              <tr><td colspan="3">※ 미 구비 설치매니저와 장구류 기재 : <b>${escapeHtml(p.notes?.missing_gear || "")}</b></td></tr>
+              <tr><td colspan="3">※ 사다리 미끄럼방지 테이프 미 부착 설치매니저 기재 : <b>${escapeHtml(p.notes?.ladder_tape || "")}</b></td></tr>
+              <tr><td colspan="3">※ 신분증 미 소지 설치매니저 기재 : <b>${escapeHtml(p.notes?.missing_id || "")}</b></td></tr>
+            </tbody>
+          </table>
+          <div class="font-bold text-sm mb-1.5">▣ 설치매니저 점검내용</div>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th colspan="2">구분 / 내용</th>
+                <th colspan="4" class="text-left px-3 bg-slate-100">
+                  <div class="flex items-center justify-between gap-2">
+                    <span>지사명: <u>${escapeHtml(item.branch)}</u> / 설치매니저 팀명: <u>${escapeHtml(item.team_name)} (${escapeHtml(item.inspector_name)})</u></span>
+                    <span class="flex items-center gap-1 shrink-0">(서명) ${sigImg}</span>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>${gearRows}</tbody>
+          </table>
+        `;
+      } else if (item.doc_type === "ADHOC") {
+        const cat = p.category || "현장 점검";
+        const isEdu = cat.includes("교육") ? "✔" : "&nbsp;&nbsp;";
+        const isChk = cat.includes("점검") ? "✔" : "&nbsp;&nbsp;";
+        const memberList = (p.members || "").split(",").map(s => s.trim()).filter(Boolean);
+        const rowsList = memberList.length ? memberList : [item.inspector_name];
+        const minRows = Math.max(rowsList.length, 3);
+        const p1 = p.photos?.[0] || null;
+        const p2 = p.photos?.[1] || null;
+
+        let memberTrs = "";
+        for (let i = 0; i < minRows; i++) {
+          const mName = rowsList[i] || "";
+          const showSig = (i === 0) ? sigImg : (mName ? `<span class="text-[11px] text-slate-400">팀장 일괄확인</span>` : "");
+          memberTrs += `
+            <tr>
+              ${i === 0 ? `<td rowspan="${minRows}" class="align-top leading-relaxed whitespace-pre-wrap">${escapeHtml(p.content || "")}</td>` : ""}
+              ${i === 0 ? `<td rowspan="${minRows}" class="text-center w-24">${escapeHtml(p.edu_time || "-")}</td>` : ""}
+              <td class="text-center w-24 font-medium">${escapeHtml(mName)}</td>
+              <td class="text-center w-28 h-12">${showSig}</td>
+            </tr>
+          `;
+        }
+
+        html = `
+          <div class="report-title">현장 교육( ${isEdu} ), 점검( ${isChk} ) 확인서</div>
+          <table class="report-table mb-4">
+            <tbody>
+              <tr><th class="w-28">캡스본부</th><td>${escapeHtml(p.hq_name || "캡스본부")}</td><th class="w-28">점검팀장</th><td>${escapeHtml(item.inspector_name)} (${escapeHtml(item.team_name)})</td></tr>
+              <tr><th>소속지사</th><td>${escapeHtml(item.branch)}</td><th>점검일</th><td>${escapeHtml(item.inspect_date)}</td></tr>
+            </tbody>
+          </table>
+          <table class="report-table mb-4">
+            <thead><tr><th>교육 / 점검 내용</th><th class="w-24">시간</th><th class="w-24">이름</th><th class="w-28">서명</th></tr></thead>
+            <tbody>${memberTrs}</tbody>
+          </table>
+          <table class="report-table">
+            <thead><tr><th class="w-1/2">교육, 점검사진 1</th><th class="w-1/2">교육, 점검사진 2</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="h-56 text-center bg-white">${p1 ? `<img src="${p1}" crossorigin="anonymous" alt="점검사진1" class="w-full h-52 object-contain mx-auto" />` : `<span class="text-slate-400 text-xs">사진 미첨부</span>`}</td>
+                <td class="h-56 text-center bg-white">${p2 ? `<img src="${p2}" crossorigin="anonymous" alt="점검사진2" class="w-full h-52 object-contain mx-auto" />` : `<span class="text-slate-400 text-xs">사진 미첨부</span>`}</td>
+              </tr>
+            </tbody>
+          </table>
+        `;
+      } else if (item.doc_type === "EQUIPMENT") {
+        const items = p.items || [];
+        const minRows = Math.max(items.length, 5);
+        let trs = "";
+        for (let i = 0; i < minRows; i++) {
+          const it = items[i];
+          if (it) {
+            trs += `
+              <tr>
+                <td class="text-center">${escapeHtml(item.branch)}</td>
+                <td class="font-semibold">${escapeHtml(it.name)}</td>
+                <td class="text-center">${escapeHtml(it.model || "-")}</td>
+                <td class="text-center font-bold">${escapeHtml(it.qty)}</td>
+                <td class="text-center">${escapeHtml(it.issue_date || item.inspect_date)}</td>
+                <td class="text-center">${escapeHtml(item.inspector_name)}</td>
+                <td class="text-center h-12">${sigImg}</td>
+              </tr>
+            `;
+          } else {
+            trs += `<tr><td class="h-10">&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+          }
+        }
+        html = `
+          <div class="report-title">안전용품 지급내역 확인서</div>
+          <div class="text-xs font-bold text-slate-700 mb-2">* 상기 물품을 수령하였음을 확인 합니다.</div>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th class="w-24">소속<br/>(지사명)</th>
+                <th>제품명<br/>(정확히 입력)</th>
+                <th class="w-32">모델<br/>계산서 번호</th>
+                <th class="w-14">수량</th>
+                <th class="w-24">수령일자</th>
+                <th class="w-20">이름<br/>(수기입력)</th>
+                <th class="w-28">서명<br/>(수기입력)</th>
+              </tr>
+            </thead>
+            <tbody>${trs}</tbody>
+          </table>
+        `;
+      } else if (item.doc_type === "SAFETY_REQUEST") {
+        // 첨부 '안전장구 구매 요청서.xlsx' 원본 컬럼 구조 그대로 출력!
+        const items = p.items || [];
+        const minRows = Math.max(items.length, 5);
+        let trs = "";
+        for (let i = 0; i < minRows; i++) {
+          const it = items[i];
+          if (it) {
+            trs += `
+              <tr>
+                <td class="text-center">${escapeHtml(item.affiliation || item.branch)}</td>
+                <td class="text-center">${escapeHtml(item.team_name)}</td>
+                <td class="text-center">${escapeHtml(item.inspector_name)}</td>
+                <td class="text-center">${escapeHtml(it.category || "-")}</td>
+                <td class="font-semibold">${escapeHtml(it.name)}</td>
+                <td>${escapeHtml(it.spec || "-")}</td>
+                <td class="text-center font-bold">${escapeHtml(it.qty)}</td>
+                <td class="text-center">${escapeHtml(it.unit || "EA")}</td>
+                <td>${escapeHtml(it.note || "")}</td>
+              </tr>
+            `;
+          } else {
+            trs += `<tr><td class="h-9">&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`;
+          }
+        }
+        html = `
+          <div class="report-title">안전장구 구매 신청서</div>
+          <div class="text-right text-xs text-slate-600 mb-2">신청일자: <b>${escapeHtml(item.inspect_date)}</b></div>
+          <table class="report-table mb-4">
+            <thead>
+              <tr>
+                <th>소속</th>
+                <th>팀명</th>
+                <th>팀장명</th>
+                <th>구분</th>
+                <th>제품명</th>
+                <th>제품옵션</th>
+                <th>수량</th>
+                <th>단위</th>
+                <th>요청사항</th>
+              </tr>
+            </thead>
+            <tbody>${trs}</tbody>
+          </table>
+          <div class="flex justify-end items-center gap-3 pt-2 text-xs">
+            <span>신청자 확인: <b>${escapeHtml(item.inspector_name)}</b> (서명)</span>
+            ${sigImg}
+          </div>
+        `;
+      }
+
+      const hqLabelMap = { PENDING: "검토대기", APPROVED: "승인완료", REJECTED: "보완요청" };
+      html += `
+        <div class="mt-4 pt-3 border-t border-slate-300 flex items-center justify-between text-xs text-slate-600">
+          <div>확인 상태: <b class="text-slate-900">${hqLabelMap[item.hq_status] || item.hq_status}</b>${item.hq_comment ? " / 의견: " + escapeHtml(item.hq_comment) : ""}</div>
+          <div>출력일시: ${new Date().toLocaleString("ko-KR")}</div>
+        </div>
+      `;
+
+      document.getElementById("printArea").innerHTML = html;
+      document.getElementById("detailModal").classList.remove("hidden");
+    }
+
+    async function saveReportAsImage() {
+      const target = document.getElementById("printArea");
+      if (typeof html2canvas === "undefined") return showToast("잠시 후 다시 눌러주세요.");
+      showToast("이미지(PNG) 생성 중...");
+      try {
+        const rendered = await html2canvas(target, { scale: 2, backgroundColor: "#ffffff", useCORS: true, allowTaint: false });
+        const link = document.createElement("a");
+        const docName = currentDetailItem
+          ? `${DOC_LABELS[currentDetailItem.doc_type] || currentDetailItem.doc_type}_${currentDetailItem.branch}_${currentDetailItem.team_name}_${currentDetailItem.inspect_date}.png`
+          : `safety_report_${Date.now()}.png`;
+        link.download = docName.replace(/[\\/:*?"<>|]/g, "_");
+        link.href = rendered.toDataURL("image/png");
+        link.click();
+        showToast("보고서 이미지(PNG)가 저장되었습니다.");
+      } catch (err) { showToast("이미지 저장 실패: " + err.message); }
+    }
+
+    function closeModal() { document.getElementById("detailModal").classList.add("hidden"); }
+
+    async function reviewDoc(status) {
+      if (!currentDetailId) return;
+      const comment = document.getElementById("hqCommentInput").value.trim();
+      const res = await authFetch(`/api/v1/inspections/${currentDetailId}/review`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hq_status: status, hq_comment: comment }),
+      });
+      if (res.ok) {
+        showToast(status === "APPROVED" ? "승인 완료" : "보완 요청 처리됨");
+        closeModal();
+        loadAdminData();
+      }
+    }
+  </script>
+</body>
+</html>
